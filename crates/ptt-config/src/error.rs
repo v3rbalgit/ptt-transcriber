@@ -25,6 +25,10 @@ pub enum ConfigValidationError {
     EmptyHotkeyShortcut,
     #[error("transcription model must not be empty")]
     EmptyTranscriptionModel,
+    #[error("transcription model must be a filename without path components")]
+    ModelMustBeFilename,
+    #[error("unsupported transcription model: {0}")]
+    UnsupportedTranscriptionModel(String),
     #[error("transcription model directory must not be empty")]
     EmptyModelDirectory,
 }

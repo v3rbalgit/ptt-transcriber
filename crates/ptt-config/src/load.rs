@@ -57,7 +57,7 @@ mod tests {
 
                 [transcription]
                 backend = "local"
-                model = "small"
+                model = "ggml-base.en-q5_0.bin"
 
                 [output]
                 mode = "clipboard_only"
@@ -72,7 +72,7 @@ mod tests {
             Some("Podcast Mic")
         );
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
-        assert_eq!(config.transcription.model, "small");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
         assert!(!config.output.restore_clipboard);
     }

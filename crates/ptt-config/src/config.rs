@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::defaults::{
     default_model, default_model_directory, default_restore_clipboard, default_shortcut,
+    supported_model_max_bytes, supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
 
@@ -34,6 +35,19 @@ impl AppConfig {
 
         if self.transcription.model.trim().is_empty() {
             return Err(ConfigValidationError::EmptyTranscriptionModel);
+        }
+
+        let model_path = Path::new(&self.transcription.model);
+        if model_path.components().count() != 1
+            || model_path.file_name() != Some(model_path.as_os_str())
+        {
+            return Err(ConfigValidationError::ModelMustBeFilename);
+        }
+
+        if supported_model_sha1(&self.transcription.model).is_none() {
+            return Err(ConfigValidationError::UnsupportedTranscriptionModel(
+                self.transcription.model.clone(),
+            ));
         }
 
         if self.transcription.model_directory.as_os_str().is_empty() {
@@ -114,6 +128,16 @@ impl TranscriptionConfig {
     /// Exposes the configured model directory as a path reference.
     pub fn model_directory(&self) -> &Path {
         &self.model_directory
+    }
+
+    /// Returns the pinned upstream hash for the configured model artifact.
+    pub fn expected_model_sha1(&self) -> Option<&'static str> {
+        supported_model_sha1(&self.model)
+    }
+
+    /// Returns the maximum acceptable download size for the configured model.
+    pub fn max_model_download_bytes(&self) -> Option<u64> {
+        supported_model_max_bytes(&self.model)
     }
 }
 
@@ -208,6 +232,40 @@ mod tests {
         assert_eq!(
             config.validate(),
             Err(ConfigValidationError::EmptyModelDirectory)
+        );
+    }
+
+    #[test]
+    fn validation_rejects_model_with_path_components() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: "nested/model.bin".to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            config.validate(),
+            Err(ConfigValidationError::ModelMustBeFilename)
+        );
+    }
+
+    #[test]
+    fn validation_rejects_unknown_model_name() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: "custom.bin".to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            config.validate(),
+            Err(ConfigValidationError::UnsupportedTranscriptionModel(
+                "custom.bin".to_owned()
+            ))
         );
     }
 
