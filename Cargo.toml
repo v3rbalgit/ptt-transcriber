@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/ptt-transcriber",
+    "crates/ptt-config",
+    "crates/ptt-core",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+toml = "0.8"
