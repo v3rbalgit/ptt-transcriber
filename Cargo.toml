@@ -5,6 +5,7 @@ members = [
     "crates/ptt-audio",
     "crates/ptt-config",
     "crates/ptt-core",
+    "crates/ptt-transcription",
 ]
 
 [workspace.package]
