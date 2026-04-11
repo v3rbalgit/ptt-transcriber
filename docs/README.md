@@ -13,4 +13,5 @@ This order moves from product boundary to system shape to execution order to ver
 
 - The MVP explicitly excludes Wayland.
 - The CPAL/PipeWire wording in these docs is intentionally precise: released CPAL works on PipeWire-based systems today through compatibility layers, while native PipeWire host support is merged upstream but not yet part of the released crate we plan to start from.
-- These docs stop before workspace/crate setup on purpose.
+- Transcription direction: local-first `whisper-rs`, first-class GPU-aware architecture, CPU baseline required, hosted API transcription excluded from MVP. Backend abstraction stays narrow for future optional expansion.
+- The next implementation slice is the transcription boundary (Milestone 4).

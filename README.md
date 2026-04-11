@@ -10,14 +10,14 @@ The intended MVP is a background application for **Windows**, **macOS**, and **L
 
 ## Current status
 
-This repository is intentionally starting with planning and system design before any Rust workspace setup. The goal is to freeze scope, architecture, and test boundaries before writing implementation code.
+Docs scaffold, workspace bootstrap, and the config/core/audio slices are implemented and committed locally. The next implementation slice is the transcription boundary (Milestone 4).
 
 ## MVP direction
 
 - **MVP platforms:** Windows, macOS, Linux X11
-- **Not in MVP:** Wayland support, streaming partial transcripts, GPU acceleration, multi-profile UX, app-specific paste strategies
+- **Not in MVP:** Wayland support, streaming partial transcripts, hosted API transcription, multi-profile UX, app-specific paste strategies
 - **Initial shape:** background daemon with explicit control/config surfaces and a narrow, testable core loop
-- **Backend direction:** local-first transcription with a clean abstraction so later backends can be added without reshaping the daemon
+- **Transcription direction:** local-first `whisper-rs` with first-class GPU-aware architecture; CPU baseline is required and must always work; hosted API transcription is not part of the MVP; backend abstraction stays narrow for future optional expansion
 
 ## Document map
 
@@ -33,6 +33,6 @@ This repository is intentionally starting with planning and system design before
 - We are not depending on unreleased CPAL features for the initial build.
 - CPAL is treated as working on PipeWire-based Linux systems today through released compatibility paths; native PipeWire backend support is upstream but unreleased.
 
-## Next step after docs sign-off
+## Next implementation slice
 
-Once the docs are accepted, the next task is to create the Rust workspace around the implementation slices already defined here.
+The next task is the transcription boundary (Milestone 4): a narrow transcription trait, `whisper-rs` adapter, model management/warmup, GPU-aware configuration, and CPU fallback verification.
