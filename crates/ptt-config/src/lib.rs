@@ -9,6 +9,9 @@ mod defaults;
 mod error;
 mod load;
 
-pub use crate::config::{AppConfig, AudioConfig, HotkeyConfig, OutputConfig, OutputMode, TranscriptionBackend, TranscriptionConfig};
+pub use crate::config::{
+    AccelerationPreference, AppConfig, AudioConfig, GpuConfig, HotkeyConfig, OutputConfig,
+    OutputMode, TranscriptionBackend, TranscriptionConfig,
+};
 pub use crate::error::{ConfigLoadError, ConfigValidationError};
 pub use crate::load::{load_from_path, load_from_str};

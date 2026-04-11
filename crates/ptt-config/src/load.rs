@@ -32,7 +32,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
-    use crate::config::{OutputMode, TranscriptionBackend};
+    use crate::config::{AccelerationPreference, OutputMode, TranscriptionBackend};
     use crate::error::ConfigValidationError;
 
     #[test]
@@ -42,6 +42,10 @@ mod tests {
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(
+            config.transcription.gpu.preference,
+            AccelerationPreference::Auto
+        );
         assert_eq!(config.output.mode, OutputMode::Paste);
     }
 
@@ -59,6 +63,9 @@ mod tests {
                 backend = "local"
                 model = "ggml-base.en-q5_0.bin"
 
+                [transcription.gpu]
+                preference = "cpu_only"
+
                 [output]
                 mode = "clipboard_only"
                 restore_clipboard = false
@@ -73,6 +80,10 @@ mod tests {
         );
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(
+            config.transcription.gpu.preference,
+            AccelerationPreference::CpuOnly
+        );
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
         assert!(!config.output.restore_clipboard);
     }

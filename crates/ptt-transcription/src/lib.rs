@@ -19,4 +19,4 @@ pub use crate::transcriber::Transcriber;
 #[cfg(feature = "whisper-backend")]
 pub use crate::model_manager::{ModelReadiness, WhisperModelManager};
 #[cfg(feature = "whisper-backend")]
-pub use crate::whisper::WhisperTranscriber;
+pub use crate::whisper::{BackendCapabilityReport, EffectiveExecution, WhisperTranscriber};

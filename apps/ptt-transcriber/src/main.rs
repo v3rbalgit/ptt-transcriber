@@ -1,5 +1,7 @@
 use ptt_config::AppConfig;
 use ptt_core::{transition, PttAction, PttEvent, PttState};
+#[cfg(feature = "whisper-backend")]
+use ptt_transcription::{BackendCapabilityReport, EffectiveExecution, ModelReadiness, WhisperModelManager};
 
 #[cfg(feature = "whisper-backend")]
 fn main() {
@@ -50,11 +52,11 @@ fn main() {
 
 #[cfg(feature = "whisper-backend")]
 async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) {
-    use ptt_transcription::{ModelReadiness, WhisperModelManager};
-
     let manager = WhisperModelManager::new(config);
+    let capability_report = manager.capability_report(config.gpu.preference);
     match manager.probe() {
         ModelReadiness::Ready { path } => {
+            report_execution_path(&capability_report);
             println!("transcription model ready: {}", path.display());
         }
         ModelReadiness::Missing { path, .. } | ModelReadiness::Corrupted { path, .. } => {
@@ -64,6 +66,7 @@ async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) {
             );
             match manager.ensure_downloaded().await {
                 Ok(final_path) => {
+                    report_execution_path(&capability_report);
                     println!("transcription model downloaded: {}", final_path.display());
                 }
                 Err(error) => {
@@ -71,6 +74,27 @@ async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) {
                     eprintln!("transcription will be unavailable until the model is acquired");
                 }
             }
+        }
+    }
+}
+
+#[cfg(feature = "whisper-backend")]
+fn report_execution_path(report: &BackendCapabilityReport) {
+    let compiled_backend = report.compiled_gpu_backend.unwrap_or("none");
+
+    match report.effective_execution {
+        EffectiveExecution::Cpu => {
+            println!(
+                "transcription execution path: cpu (compiled_gpu_backend={}, reason={})",
+                compiled_backend,
+                report.fallback_reason.unwrap_or("none")
+            );
+        }
+        EffectiveExecution::Gpu => {
+            println!(
+                "transcription execution path: gpu (compiled_gpu_backend={})",
+                compiled_backend
+            );
         }
     }
 }

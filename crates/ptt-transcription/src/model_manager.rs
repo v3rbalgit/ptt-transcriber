@@ -3,11 +3,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use ptt_config::TranscriptionConfig;
+use ptt_config::{AccelerationPreference, TranscriptionConfig};
 use sha1::{Digest, Sha1};
 use tokio::io::AsyncWriteExt;
 
 use crate::error::{Result, TranscriptionError};
+
+#[cfg(feature = "whisper-backend")]
+use crate::WhisperTranscriber;
 
 const WHISPER_CPP_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 
@@ -96,6 +99,23 @@ impl WhisperModelManager {
             Err(error) => ModelReadiness::Corrupted {
                 path: self.model_path.clone(),
                 reason: error.to_string(),
+            },
+        }
+    }
+
+    #[cfg(feature = "whisper-backend")]
+    /// Capability report for the current build and runtime preference.
+    pub fn capability_report(
+        &self,
+        preference: AccelerationPreference,
+    ) -> crate::BackendCapabilityReport {
+        match WhisperTranscriber::new(&self.model_path, preference) {
+            Ok(transcriber) => transcriber.capability_report().clone(),
+            Err(_) => crate::BackendCapabilityReport {
+                compiled_gpu_backend: None,
+                preference,
+                effective_execution: crate::EffectiveExecution::Cpu,
+                fallback_reason: Some("model is not ready yet"),
             },
         }
     }
@@ -328,6 +348,7 @@ mod tests {
             backend: TranscriptionBackend::Local,
             model: model.to_owned(),
             model_directory: unique_models_dir(),
+            gpu: ptt_config::GpuConfig::default(),
         };
 
         WhisperModelManager::new(&config)
@@ -418,6 +439,7 @@ mod tests {
             backend: TranscriptionBackend::Local,
             model: "ggml-base.en-q5_0.bin".to_owned(),
             model_directory: manager.model_path().parent().unwrap().to_owned(),
+            gpu: ptt_config::GpuConfig::default(),
         };
         let mut manager = WhisperModelManager::new(&config);
         // expected_sha1 is &'static str; leak is acceptable in test-only code.

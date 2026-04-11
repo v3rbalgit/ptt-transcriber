@@ -93,6 +93,26 @@ pub enum TranscriptionBackend {
     Local,
 }
 
+/// Runtime preference for how the local backend should use available hardware.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AccelerationPreference {
+    /// Use GPU acceleration when the current build includes it, otherwise fall
+    /// back to CPU without failing startup.
+    #[default]
+    Auto,
+    /// Force the backend to stay on CPU even if the build includes GPU support.
+    CpuOnly,
+}
+
+/// Coarse-grained accelerator policy for the local backend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct GpuConfig {
+    /// Runtime preference for accelerator usage.
+    pub preference: AccelerationPreference,
+}
+
 /// Transcription settings that are independent of the concrete adapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -107,6 +127,8 @@ pub struct TranscriptionConfig {
     /// Directory containing local Whisper model files.
     #[serde(default = "default_model_directory")]
     pub model_directory: PathBuf,
+    /// Accelerator preference for the local backend.
+    pub gpu: GpuConfig,
 }
 
 impl Default for TranscriptionConfig {
@@ -115,6 +137,7 @@ impl Default for TranscriptionConfig {
             backend: TranscriptionBackend::Local,
             model: default_model(),
             model_directory: default_model_directory(),
+            gpu: GpuConfig::default(),
         }
     }
 }
@@ -183,6 +206,10 @@ mod tests {
         assert_eq!(config.audio.selected_input_device, None);
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(
+            config.transcription.gpu.preference,
+            AccelerationPreference::Auto
+        );
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Paste);
         assert!(config.output.restore_clipboard);
@@ -280,6 +307,25 @@ mod tests {
         assert_eq!(
             config.resolved_model_path(),
             PathBuf::from("/tmp/ptt-models/custom-model.bin")
+        );
+    }
+
+    #[test]
+    fn config_deserializes_gpu_preference_override() {
+        let config: AppConfig = toml::from_str(
+            r#"
+                [transcription]
+                model = "ggml-base.en-q5_0.bin"
+
+                [transcription.gpu]
+                preference = "cpu_only"
+            "#,
+        )
+        .expect("gpu preference override should deserialize");
+
+        assert_eq!(
+            config.transcription.gpu.preference,
+            AccelerationPreference::CpuOnly
         );
     }
 }

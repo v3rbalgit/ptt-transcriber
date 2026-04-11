@@ -24,3 +24,6 @@ whisper-backend = [
     "dep:tokio",
     "dep:whisper-rs",
 ]
+gpu-cuda = ["whisper-backend", "whisper-rs/cuda"]
+gpu-metal = ["whisper-backend", "whisper-rs/metal"]
+gpu-vulkan = ["whisper-backend", "whisper-rs/vulkan"]
