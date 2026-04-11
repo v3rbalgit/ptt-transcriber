@@ -20,6 +20,10 @@ pub enum TranscriptionError {
     Rejected(#[from] TranscriptRejection),
     #[error("transcription model not found at {path}")]
     ModelNotFound { path: String },
+    #[error("failed to download transcription model from {url}: {message}")]
+    ModelDownloadFailed { url: String, message: String },
+    #[error("downloaded model failed integrity verification: {message}")]
+    ModelIntegrityFailed { message: String },
     #[error("failed to initialize transcription model: {message}")]
     ModelInitFailed { message: String },
     #[error("invalid audio for transcription: {message}")]

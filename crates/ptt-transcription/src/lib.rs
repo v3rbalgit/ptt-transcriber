@@ -8,11 +8,15 @@ mod transcript;
 mod transcriber;
 
 #[cfg(feature = "whisper-backend")]
+mod model_manager;
+#[cfg(feature = "whisper-backend")]
 mod whisper;
 
 pub use crate::error::{Result, TranscriptionError, TranscriptRejection};
 pub use crate::transcript::Transcript;
 pub use crate::transcriber::Transcriber;
 
+#[cfg(feature = "whisper-backend")]
+pub use crate::model_manager::{ModelReadiness, WhisperModelManager};
 #[cfg(feature = "whisper-backend")]
 pub use crate::whisper::WhisperTranscriber;
