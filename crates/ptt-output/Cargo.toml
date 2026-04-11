@@ -5,9 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-serde.workspace = true
 thiserror.workspace = true
-ptt-config = { path = "../ptt-config" }
+ptt-transcription = { path = "../ptt-transcription" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard.workspace = true
 
 [lints]
 workspace = true

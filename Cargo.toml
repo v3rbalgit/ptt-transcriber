@@ -23,6 +23,7 @@ todo = "warn"
 unimplemented = "warn"
 
 [workspace.dependencies]
+arboard = "3.6.1"
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
