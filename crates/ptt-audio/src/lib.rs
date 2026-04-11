@@ -12,5 +12,5 @@ mod session;
 pub use crate::capture::{CapturedAudio, CapturedChunk};
 pub use crate::error::{AudioDataError, NormalizationError, RecordingSessionError};
 pub use crate::format::{AudioFormat, NORMALIZED_CHANNELS, NORMALIZED_SAMPLE_RATE_HZ};
-pub use crate::normalize::{normalize, NormalizedAudio};
+pub use crate::normalize::{NormalizedAudio, normalize};
 pub use crate::session::RecordingSession;

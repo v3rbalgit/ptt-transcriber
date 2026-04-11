@@ -6,5 +6,5 @@
 mod machine;
 mod state;
 
-pub use crate::machine::{transition, PttAction, PttEvent, Transition};
+pub use crate::machine::{PttAction, PttEvent, Transition, transition};
 pub use crate::state::PttState;

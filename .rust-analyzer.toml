@@ -1,0 +1,4 @@
+[rust-analyzer]
+cargo.targetDir = "target/ra"
+cargo.extraArgs = ["-j", "4"]
+check.extraArgs = ["-j", "4"]

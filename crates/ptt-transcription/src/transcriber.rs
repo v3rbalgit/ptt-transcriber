@@ -10,7 +10,7 @@ pub trait Transcriber: Send {
 
 #[cfg(test)]
 mod tests {
-    use ptt_audio::{normalize, AudioFormat, CapturedAudio};
+    use ptt_audio::{AudioFormat, CapturedAudio, normalize};
 
     use super::*;
     use crate::error::{TranscriptRejection, TranscriptionError};
@@ -83,9 +83,7 @@ mod tests {
         let mut transcriber = FakeTranscriber::succeeds_with("hello from fake backend");
         let audio = normalized_audio_fixture();
 
-        let transcript = transcriber
-            .transcribe(&audio)
-            .expect("fake transcriber should succeed");
+        let transcript = transcriber.transcribe(&audio).expect("fake transcriber should succeed");
 
         assert_eq!(transcript.text(), "hello from fake backend");
         assert_eq!(transcriber.call_count(), 1);
@@ -96,9 +94,7 @@ mod tests {
         let mut transcriber = FakeTranscriber::fails_with("engine unavailable");
         let audio = normalized_audio_fixture();
 
-        let error = transcriber
-            .transcribe(&audio)
-            .expect_err("fake transcriber should fail");
+        let error = transcriber.transcribe(&audio).expect_err("fake transcriber should fail");
 
         assert_eq!(
             error,
@@ -114,14 +110,9 @@ mod tests {
         let mut transcriber = FakeTranscriber::rejects_with(TranscriptRejection::LowConfidence);
         let audio = normalized_audio_fixture();
 
-        let error = transcriber
-            .transcribe(&audio)
-            .expect_err("fake transcriber should reject");
+        let error = transcriber.transcribe(&audio).expect_err("fake transcriber should reject");
 
-        assert_eq!(
-            error,
-            TranscriptionError::Rejected(TranscriptRejection::LowConfidence)
-        );
+        assert_eq!(error, TranscriptionError::Rejected(TranscriptRejection::LowConfidence));
         assert_eq!(transcriber.call_count(), 1);
     }
 
@@ -130,12 +121,8 @@ mod tests {
         let mut transcriber = FakeTranscriber::succeeds_with("repeatable transcript");
         let audio = normalized_audio_fixture();
 
-        let _ = transcriber
-            .transcribe(&audio)
-            .expect("first call should succeed");
-        let _ = transcriber
-            .transcribe(&audio)
-            .expect("second call should succeed");
+        let _ = transcriber.transcribe(&audio).expect("first call should succeed");
+        let _ = transcriber.transcribe(&audio).expect("second call should succeed");
 
         assert_eq!(transcriber.call_count(), 2);
     }

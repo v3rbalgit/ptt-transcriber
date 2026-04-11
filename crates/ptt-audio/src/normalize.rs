@@ -1,4 +1,4 @@
-use crate::capture::{validate_sample_layout, CapturedAudio};
+use crate::capture::{CapturedAudio, validate_sample_layout};
 use crate::error::NormalizationError;
 use crate::format::{NORMALIZED_CHANNELS, NORMALIZED_SAMPLE_RATE_HZ};
 
@@ -62,17 +62,13 @@ pub fn normalize(captured: CapturedAudio) -> Result<NormalizedAudio, Normalizati
         }
 
         if !(-1.0..=1.0).contains(&sample) {
-            return Err(NormalizationError::SampleOutOfRange {
-                index,
-                value: sample,
-            });
+            return Err(NormalizationError::SampleOutOfRange { index, value: sample });
         }
 
         peak_amplitude = peak_amplitude.max(sample.abs());
     }
 
-    let duration_ms =
-        ((captured.samples().len() as u128) * 1_000 / u128::from(format.sample_rate_hz())) as u32;
+    let duration_ms = ((captured.samples().len() as u128) * 1_000 / u128::from(format.sample_rate_hz())) as u32;
 
     Ok(NormalizedAudio {
         samples: captured.into_samples(),
@@ -105,20 +101,15 @@ mod tests {
     #[test]
     fn normalize_rejects_empty_audio() {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, Vec::new()))
-            .expect_err("empty audio should be rejected");
+        let error = normalize(CapturedAudio::new(format, Vec::new())).expect_err("empty audio should be rejected");
 
-        assert_eq!(
-            error,
-            NormalizationError::InvalidData(AudioDataError::EmptySamples)
-        );
+        assert_eq!(error, NormalizationError::InvalidData(AudioDataError::EmptySamples));
     }
 
     #[test]
     fn normalize_rejects_wrong_sample_rate() {
         let format = AudioFormat::new(48_000, 1).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, vec![0.1, 0.2]))
-            .expect_err("wrong sample rate should fail");
+        let error = normalize(CapturedAudio::new(format, vec![0.1, 0.2])).expect_err("wrong sample rate should fail");
 
         assert_eq!(
             error,
@@ -132,8 +123,8 @@ mod tests {
     #[test]
     fn normalize_rejects_wrong_channel_count() {
         let format = AudioFormat::new(16_000, 2).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, vec![0.1, -0.1]))
-            .expect_err("wrong channel count should fail");
+        let error =
+            normalize(CapturedAudio::new(format, vec![0.1, -0.1])).expect_err("wrong channel count should fail");
 
         assert_eq!(
             error,
@@ -147,8 +138,8 @@ mod tests {
     #[test]
     fn normalize_rejects_non_finite_samples() {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, vec![0.1, f32::NAN]))
-            .expect_err("non-finite sample should fail");
+        let error =
+            normalize(CapturedAudio::new(format, vec![0.1, f32::NAN])).expect_err("non-finite sample should fail");
 
         assert_eq!(error, NormalizationError::NonFiniteSample { index: 1 });
     }
@@ -156,23 +147,16 @@ mod tests {
     #[test]
     fn normalize_rejects_out_of_range_samples() {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, vec![1.2]))
-            .expect_err("out-of-range sample should fail");
+        let error = normalize(CapturedAudio::new(format, vec![1.2])).expect_err("out-of-range sample should fail");
 
-        assert_eq!(
-            error,
-            NormalizationError::SampleOutOfRange {
-                index: 0,
-                value: 1.2,
-            }
-        );
+        assert_eq!(error, NormalizationError::SampleOutOfRange { index: 0, value: 1.2 });
     }
 
     #[test]
     fn normalize_rejects_misaligned_sample_layout() {
         let format = AudioFormat::new(16_000, 2).expect("format should be valid");
-        let error = normalize(CapturedAudio::new(format, vec![0.1, 0.2, 0.3]))
-            .expect_err("misaligned audio should fail");
+        let error =
+            normalize(CapturedAudio::new(format, vec![0.1, 0.2, 0.3])).expect_err("misaligned audio should fail");
 
         assert_eq!(
             error,

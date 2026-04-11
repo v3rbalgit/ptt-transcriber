@@ -10,14 +10,36 @@ members = [
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "MIT"
+
+[workspace.lints.clippy]
+suspicious = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+await_holding_lock = "deny"
+let_underscore_future = "deny"
+todo = "warn"
+unimplemented = "warn"
 
 [workspace.dependencies]
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
-sha1 = "0.10"
+sha1 = "0.11"
 tokio = { version = "1.48", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
 thiserror = "2.0"
-toml = "0.8"
+toml = "1.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+opt-level = 3
+
+[profile.dev]
+incremental = true
+lto = false
+codegen-units = 256
+debug = 2
+opt-level = 1

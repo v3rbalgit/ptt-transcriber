@@ -51,10 +51,7 @@ impl CapturedAudio {
     }
 }
 
-pub(crate) fn validate_sample_layout(
-    format: AudioFormat,
-    samples: &[f32],
-) -> Result<(), AudioDataError> {
+pub(crate) fn validate_sample_layout(format: AudioFormat, samples: &[f32]) -> Result<(), AudioDataError> {
     if samples.is_empty() {
         return Err(AudioDataError::EmptySamples);
     }

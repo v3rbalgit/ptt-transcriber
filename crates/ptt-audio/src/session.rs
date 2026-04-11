@@ -1,4 +1,4 @@
-use crate::capture::{validate_sample_layout, CapturedAudio, CapturedChunk};
+use crate::capture::{CapturedAudio, CapturedChunk, validate_sample_layout};
 use crate::error::RecordingSessionError;
 use crate::format::AudioFormat;
 
@@ -115,10 +115,7 @@ mod tests {
             .push_chunk(CapturedChunk::new(format, Vec::new()))
             .expect_err("empty chunk should be rejected");
 
-        assert_eq!(
-            error,
-            RecordingSessionError::InvalidData(AudioDataError::EmptySamples)
-        );
+        assert_eq!(error, RecordingSessionError::InvalidData(AudioDataError::EmptySamples));
     }
 
     #[test]

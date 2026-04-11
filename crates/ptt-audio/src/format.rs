@@ -49,26 +49,19 @@ mod tests {
 
     #[test]
     fn format_rejects_zero_sample_rate() {
-        assert_eq!(
-            AudioFormat::new(0, 1),
-            Err(AudioDataError::InvalidSampleRate)
-        );
+        assert_eq!(AudioFormat::new(0, 1), Err(AudioDataError::InvalidSampleRate));
     }
 
     #[test]
     fn format_rejects_zero_channels() {
-        assert_eq!(
-            AudioFormat::new(16_000, 0),
-            Err(AudioDataError::InvalidChannelCount)
-        );
+        assert_eq!(AudioFormat::new(16_000, 0), Err(AudioDataError::InvalidChannelCount));
     }
 
     #[test]
     fn format_knows_when_it_matches_normalized_target() {
         let normalized = AudioFormat::new(NORMALIZED_SAMPLE_RATE_HZ, NORMALIZED_CHANNELS)
             .expect("normalized target format should be valid");
-        let stereo =
-            AudioFormat::new(NORMALIZED_SAMPLE_RATE_HZ, 2).expect("stereo format should be valid");
+        let stereo = AudioFormat::new(NORMALIZED_SAMPLE_RATE_HZ, 2).expect("stereo format should be valid");
 
         assert!(normalized.is_normalized_target());
         assert!(!stereo.is_normalized_target());

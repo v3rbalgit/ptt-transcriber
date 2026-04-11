@@ -22,10 +22,7 @@ pub enum RecordingSessionError {
     #[error(transparent)]
     InvalidData(#[from] AudioDataError),
     #[error("chunk format {actual:?} does not match recording session format {expected:?}")]
-    ChunkFormatMismatch {
-        expected: AudioFormat,
-        actual: AudioFormat,
-    },
+    ChunkFormatMismatch { expected: AudioFormat, actual: AudioFormat },
     #[error("recording session finished without any captured audio")]
     EmptyCapture,
 }
@@ -38,9 +35,7 @@ pub enum NormalizationError {
     InvalidData(#[from] AudioDataError),
     #[error("normalized audio requires sample rate {expected_hz} Hz but got {actual_hz} Hz")]
     UnsupportedSampleRate { expected_hz: u32, actual_hz: u32 },
-    #[error(
-        "normalized audio requires channel count {expected_channels} but got {actual_channels}"
-    )]
+    #[error("normalized audio requires channel count {expected_channels} but got {actual_channels}")]
     UnsupportedChannelCount {
         expected_channels: u16,
         actual_channels: u16,
