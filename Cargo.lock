@@ -40,6 +40,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ptt-audio"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "ptt-config"
 version = "0.1.0"
 dependencies = [

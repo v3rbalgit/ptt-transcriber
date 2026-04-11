@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apps/ptt-transcriber",
+    "crates/ptt-audio",
     "crates/ptt-config",
     "crates/ptt-core",
 ]
