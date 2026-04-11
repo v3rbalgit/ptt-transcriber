@@ -1,14 +1,14 @@
 use ptt_config::AppConfig;
-use ptt_core::{transition, PttAction, PttEvent, PttState};
+use ptt_core::{PttAction, PttEvent, PttState, transition};
 #[cfg(feature = "whisper-backend")]
-use ptt_transcription::{BackendCapabilityReport, EffectiveExecution, ModelReadiness, WhisperModelManager};
+use ptt_transcription::{
+    BackendCapabilityReport, EffectiveExecution, ModelReadiness, WhisperModelManager, WhisperTranscriber,
+};
 
 #[cfg(feature = "whisper-backend")]
 fn main() {
     let config = AppConfig::default();
-    config
-        .validate()
-        .expect("default configuration should be valid");
+    config.validate().expect("default configuration should be valid");
 
     let bootstrap = transition(PttState::Idle, PttEvent::HotkeyPressed);
 
@@ -30,9 +30,7 @@ fn main() {
 #[cfg(not(feature = "whisper-backend"))]
 fn main() {
     let config = AppConfig::default();
-    config
-        .validate()
-        .expect("default configuration should be valid");
+    config.validate().expect("default configuration should be valid");
 
     let bootstrap = transition(PttState::Idle, PttEvent::HotkeyPressed);
 
@@ -53,20 +51,19 @@ fn main() {
 #[cfg(feature = "whisper-backend")]
 async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) {
     let manager = WhisperModelManager::new(config);
-    let capability_report = manager.capability_report(config.gpu.preference);
     match manager.probe() {
         ModelReadiness::Ready { path } => {
+            let capability_report = manager.capability_report(config.gpu.preference);
             report_execution_path(&capability_report);
             println!("transcription model ready: {}", path.display());
         }
         ModelReadiness::Missing { path, .. } | ModelReadiness::Corrupted { path, .. } => {
-            println!(
-                "transcription model not ready at {}; downloading...",
-                path.display()
-            );
+            println!("transcription model not ready at {}; downloading...", path.display());
             match manager.ensure_downloaded().await {
                 Ok(final_path) => {
-                    report_execution_path(&capability_report);
+                    let transcriber = WhisperTranscriber::new(&final_path, config.gpu.preference)
+                        .expect("downloaded model should initialize after validation");
+                    report_execution_path(transcriber.capability_report());
                     println!("transcription model downloaded: {}", final_path.display());
                 }
                 Err(error) => {
@@ -91,10 +88,7 @@ fn report_execution_path(report: &BackendCapabilityReport) {
             );
         }
         EffectiveExecution::Gpu => {
-            println!(
-                "transcription execution path: gpu (compiled_gpu_backend={})",
-                compiled_backend
-            );
+            println!("transcription execution path: gpu (compiled_gpu_backend={compiled_backend})");
         }
     }
 }

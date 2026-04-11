@@ -105,10 +105,7 @@ impl WhisperModelManager {
 
     #[cfg(feature = "whisper-backend")]
     /// Capability report for the current build and runtime preference.
-    pub fn capability_report(
-        &self,
-        preference: AccelerationPreference,
-    ) -> crate::BackendCapabilityReport {
+    pub fn capability_report(&self, preference: AccelerationPreference) -> crate::BackendCapabilityReport {
         match WhisperTranscriber::new(&self.model_path, preference) {
             Ok(transcriber) => transcriber.capability_report().clone(),
             Err(_) => crate::BackendCapabilityReport {
@@ -147,9 +144,7 @@ impl WhisperModelManager {
     }
 
     fn report_progress(bytes_downloaded: u64, max_download_bytes: u64) {
-        eprintln!(
-            "ptt-transcription: downloading whisper model ({bytes_downloaded}/{max_download_bytes} bytes)"
-        );
+        eprintln!("ptt-transcription: downloading whisper model ({bytes_downloaded}/{max_download_bytes} bytes)");
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -195,12 +190,12 @@ impl WhisperModelManager {
 
     pub async fn ensure_downloaded(&self) -> Result<PathBuf> {
         if let Some(parent) = self.model_path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|error| {
-                TranscriptionError::ModelDownloadFailed {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|error| TranscriptionError::ModelDownloadFailed {
                     url: self.download_url(),
                     message: error.to_string(),
-                }
-            })?;
+                })?;
         }
 
         self.cleanup_partial_download().await?;
@@ -208,12 +203,12 @@ impl WhisperModelManager {
         match self.probe() {
             ModelReadiness::Ready { .. } => return Ok(self.model_path.clone()),
             ModelReadiness::Corrupted { .. } => {
-                tokio::fs::remove_file(&self.model_path)
-                    .await
-                    .map_err(|error| TranscriptionError::ModelDownloadFailed {
+                tokio::fs::remove_file(&self.model_path).await.map_err(|error| {
+                    TranscriptionError::ModelDownloadFailed {
                         url: self.download_url(),
                         message: error.to_string(),
-                    })?;
+                    }
+                })?;
             }
             ModelReadiness::Missing { .. } => {}
         }
@@ -242,23 +237,24 @@ impl WhisperModelManager {
                 message: error.to_string(),
             })?;
 
-        if let Some(content_length) = response.content_length() {
-            if content_length > self.max_download_bytes {
-                return Err(TranscriptionError::ModelIntegrityFailed {
-                    message: format!(
-                        "downloaded model exceeds size budget: {content_length} > {}",
-                        self.max_download_bytes
-                    ),
-                });
-            }
+        if let Some(content_length) = response.content_length()
+            && content_length > self.max_download_bytes
+        {
+            return Err(TranscriptionError::ModelIntegrityFailed {
+                message: format!(
+                    "downloaded model exceeds size budget: {content_length} > {}",
+                    self.max_download_bytes
+                ),
+            });
         }
 
-        let mut file = tokio::fs::File::create(&partial_path)
-            .await
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
+        let mut file =
+            tokio::fs::File::create(&partial_path)
+                .await
+                .map_err(|error| TranscriptionError::ModelDownloadFailed {
+                    url: self.download_url(),
+                    message: error.to_string(),
+                })?;
 
         let mut stream = response.bytes_stream();
         let mut hasher = Sha1::new();
@@ -269,26 +265,22 @@ impl WhisperModelManager {
                 message: error.to_string(),
             })?;
 
-            bytes_downloaded =
-                bytes_downloaded.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+            bytes_downloaded = bytes_downloaded.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
             if bytes_downloaded > self.max_download_bytes {
                 let _ = tokio::fs::remove_file(&partial_path).await;
                 return Err(TranscriptionError::ModelIntegrityFailed {
-                    message: format!(
-                        "downloaded model exceeded size budget after {} bytes",
-                        bytes_downloaded
-                    ),
+                    message: format!("downloaded model exceeded size budget after {bytes_downloaded} bytes"),
                 });
             }
             Self::report_progress(bytes_downloaded, self.max_download_bytes);
             hasher.update(&chunk);
 
-            file.write_all(&chunk).await.map_err(|error| {
-                TranscriptionError::ModelDownloadFailed {
+            file.write_all(&chunk)
+                .await
+                .map_err(|error| TranscriptionError::ModelDownloadFailed {
                     url: self.download_url(),
                     message: error.to_string(),
-                }
-            })?;
+                })?;
         }
 
         let actual_sha1 = Self::sha1_hex(&hasher.finalize());
@@ -299,26 +291,22 @@ impl WhisperModelManager {
             });
         }
 
-        file.flush()
-            .await
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
-        file.sync_all()
-            .await
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
+        file.flush().await.map_err(|error| TranscriptionError::ModelDownloadFailed {
+            url: self.download_url(),
+            message: error.to_string(),
+        })?;
+        file.sync_all().await.map_err(|error| TranscriptionError::ModelDownloadFailed {
+            url: self.download_url(),
+            message: error.to_string(),
+        })?;
         drop(file);
 
-        tokio::fs::rename(&partial_path, &self.model_path)
-            .await
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
+        tokio::fs::rename(&partial_path, &self.model_path).await.map_err(|error| {
+            TranscriptionError::ModelDownloadFailed {
                 url: self.download_url(),
                 message: error.to_string(),
-            })?;
+            }
+        })?;
         self.sync_parent_directory().await?;
 
         Ok(self.model_path.clone())
@@ -391,8 +379,7 @@ mod tests {
         if let Some(parent) = manager.model_path().parent() {
             std::fs::create_dir_all(parent).expect("test should create parent directory");
         }
-        std::fs::write(manager.model_path(), b"not-a-model")
-            .expect("test should write invalid model file");
+        std::fs::write(manager.model_path(), b"not-a-model").expect("test should write invalid model file");
 
         assert!(matches!(manager.probe(), ModelReadiness::Corrupted { .. }));
     }
@@ -412,10 +399,7 @@ mod tests {
             .await
             .expect("test should create partial file");
 
-        manager
-            .cleanup_partial_download()
-            .await
-            .expect("cleanup should succeed");
+        manager.cleanup_partial_download().await.expect("cleanup should succeed");
 
         assert!(!partial_path.exists());
     }

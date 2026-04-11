@@ -25,26 +25,15 @@ pub struct BackendCapabilityReport {
 }
 
 fn compiled_gpu_backend() -> Option<&'static str> {
-    #[cfg(feature = "gpu-cuda")]
-    {
-        return Some("cuda");
+    if cfg!(feature = "gpu-cuda") {
+        Some("cuda")
+    } else if cfg!(feature = "gpu-metal") {
+        Some("metal")
+    } else if cfg!(feature = "gpu-vulkan") {
+        Some("vulkan")
+    } else {
+        None
     }
-
-    #[cfg(all(not(feature = "gpu-cuda"), feature = "gpu-metal"))]
-    {
-        return Some("metal");
-    }
-
-    #[cfg(all(
-        not(feature = "gpu-cuda"),
-        not(feature = "gpu-metal"),
-        feature = "gpu-vulkan"
-    ))]
-    {
-        return Some("vulkan");
-    }
-
-    None
 }
 
 fn capability_report(preference: AccelerationPreference) -> BackendCapabilityReport {
@@ -101,24 +90,15 @@ impl WhisperTranscriber {
             });
         }
 
-        let model_path =
-            model_path
-                .to_str()
-                .ok_or_else(|| TranscriptionError::ModelInitFailed {
-                    message: format!(
-                        "model path contains non-UTF-8 data: {}",
-                        model_path.display()
-                    ),
-                })?;
+        let model_path = model_path.to_str().ok_or_else(|| TranscriptionError::ModelInitFailed {
+            message: format!("model path contains non-UTF-8 data: {}", model_path.display()),
+        })?;
 
         let capability_report = capability_report(preference);
-        let context = WhisperContext::new_with_params(
-            model_path,
-            Self::context_parameters(&capability_report),
-        )
-        .map_err(|error| TranscriptionError::ModelInitFailed {
-            message: error.to_string(),
-        })?;
+        let context = WhisperContext::new_with_params(model_path, Self::context_parameters(&capability_report))
+            .map_err(|error| TranscriptionError::ModelInitFailed {
+                message: error.to_string(),
+            })?;
 
         Ok(Self {
             context,
@@ -128,9 +108,7 @@ impl WhisperTranscriber {
         })
     }
 
-    fn context_parameters(
-        capability_report: &BackendCapabilityReport,
-    ) -> WhisperContextParameters<'static> {
+    fn context_parameters(capability_report: &BackendCapabilityReport) -> WhisperContextParameters<'static> {
         let mut parameters = WhisperContextParameters::default();
         if capability_report.effective_execution == EffectiveExecution::Gpu {
             parameters.use_gpu(true);
@@ -159,11 +137,9 @@ impl WhisperTranscriber {
     /// inference request. This validates that a state can be created and moves
     /// one-time setup off the first user-triggered transcription path.
     pub fn warmup(&mut self) -> Result<()> {
-        self.context
-            .create_state()
-            .map_err(|error| TranscriptionError::WarmupFailed {
-                message: error.to_string(),
-            })?;
+        self.context.create_state().map_err(|error| TranscriptionError::WarmupFailed {
+            message: error.to_string(),
+        })?;
 
         self.warmed_up = true;
         Ok(())
@@ -187,12 +163,12 @@ impl Transcriber for WhisperTranscriber {
             });
         }
 
-        let mut state =
-            self.context
-                .create_state()
-                .map_err(|error| TranscriptionError::BackendFailure {
-                    message: error.to_string(),
-                })?;
+        let mut state = self
+            .context
+            .create_state()
+            .map_err(|error| TranscriptionError::BackendFailure {
+                message: error.to_string(),
+            })?;
 
         state
             .full(Self::default_params(), audio.samples())
@@ -209,19 +185,13 @@ impl Transcriber for WhisperTranscriber {
 
         let mut transcript = String::new();
         for index in 0..segment_count {
-            let segment =
-                state
-                    .get_segment(index)
-                    .ok_or_else(|| TranscriptionError::BackendFailure {
-                        message: format!("segment index {index} was out of bounds"),
-                    })?;
+            let segment = state.get_segment(index).ok_or_else(|| TranscriptionError::BackendFailure {
+                message: format!("segment index {index} was out of bounds"),
+            })?;
 
-            let segment =
-                segment
-                    .to_str_lossy()
-                    .map_err(|error| TranscriptionError::BackendFailure {
-                        message: error.to_string(),
-                    })?;
+            let segment = segment.to_str_lossy().map_err(|error| TranscriptionError::BackendFailure {
+                message: error.to_string(),
+            })?;
 
             if !transcript.is_empty() {
                 transcript.push(' ');
@@ -240,11 +210,8 @@ mod tests {
 
     #[test]
     fn new_returns_model_not_found_for_missing_path() {
-        let error = WhisperTranscriber::new(
-            "/definitely/missing/model.bin",
-            AccelerationPreference::Auto,
-        )
-        .expect_err("missing model path should fail");
+        let error = WhisperTranscriber::new("/definitely/missing/model.bin", AccelerationPreference::Auto)
+            .expect_err("missing model path should fail");
 
         assert!(matches!(error, TranscriptionError::ModelNotFound { .. }));
     }
@@ -254,23 +221,25 @@ mod tests {
         let report = capability_report(AccelerationPreference::CpuOnly);
 
         assert_eq!(report.effective_execution, EffectiveExecution::Cpu);
-        assert_eq!(
-            report.fallback_reason,
-            Some("configuration forces CPU mode")
-        );
+        assert_eq!(report.fallback_reason, Some("configuration forces CPU mode"));
     }
 
     #[test]
+    #[cfg(not(any(feature = "gpu-cuda", feature = "gpu-metal", feature = "gpu-vulkan")))]
     fn auto_preference_uses_cpu_when_no_gpu_backend_is_compiled() {
         let report = capability_report(AccelerationPreference::Auto);
 
-        #[cfg(not(any(feature = "gpu-cuda", feature = "gpu-metal", feature = "gpu-vulkan")))]
-        {
-            assert_eq!(report.effective_execution, EffectiveExecution::Cpu);
-            assert_eq!(
-                report.fallback_reason,
-                Some("this build was compiled without GPU support")
-            );
-        }
+        assert_eq!(report.effective_execution, EffectiveExecution::Cpu);
+        assert_eq!(report.fallback_reason, Some("this build was compiled without GPU support"));
+    }
+
+    #[test]
+    #[cfg(any(feature = "gpu-cuda", feature = "gpu-metal", feature = "gpu-vulkan"))]
+    fn auto_preference_reports_compiled_gpu_backend() {
+        let report = capability_report(AccelerationPreference::Auto);
+
+        assert_eq!(report.effective_execution, EffectiveExecution::Gpu);
+        assert!(report.compiled_gpu_backend.is_some());
+        assert_eq!(report.fallback_reason, None);
     }
 }

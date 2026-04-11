@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::defaults::{
-    default_model, default_model_directory, default_restore_clipboard, default_shortcut,
-    supported_model_max_bytes, supported_model_sha1,
+    default_model, default_model_directory, default_restore_clipboard, default_shortcut, supported_model_max_bytes,
+    supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
 
@@ -38,9 +38,7 @@ impl AppConfig {
         }
 
         let model_path = Path::new(&self.transcription.model);
-        if model_path.components().count() != 1
-            || model_path.file_name() != Some(model_path.as_os_str())
-        {
+        if model_path.components().count() != 1 || model_path.file_name() != Some(model_path.as_os_str()) {
             return Err(ConfigValidationError::ModelMustBeFilename);
         }
 
@@ -206,10 +204,7 @@ mod tests {
         assert_eq!(config.audio.selected_input_device, None);
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
-        assert_eq!(
-            config.transcription.gpu.preference,
-            AccelerationPreference::Auto
-        );
+        assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Paste);
         assert!(config.output.restore_clipboard);
@@ -224,10 +219,7 @@ mod tests {
             ..AppConfig::default()
         };
 
-        assert_eq!(
-            config.validate(),
-            Err(ConfigValidationError::EmptyHotkeyShortcut)
-        );
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyHotkeyShortcut));
     }
 
     #[test]
@@ -240,10 +232,7 @@ mod tests {
             ..AppConfig::default()
         };
 
-        assert_eq!(
-            config.validate(),
-            Err(ConfigValidationError::EmptyTranscriptionModel)
-        );
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyTranscriptionModel));
     }
 
     #[test]
@@ -256,10 +245,7 @@ mod tests {
             ..AppConfig::default()
         };
 
-        assert_eq!(
-            config.validate(),
-            Err(ConfigValidationError::EmptyModelDirectory)
-        );
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyModelDirectory));
     }
 
     #[test]
@@ -272,10 +258,7 @@ mod tests {
             ..AppConfig::default()
         };
 
-        assert_eq!(
-            config.validate(),
-            Err(ConfigValidationError::ModelMustBeFilename)
-        );
+        assert_eq!(config.validate(), Err(ConfigValidationError::ModelMustBeFilename));
     }
 
     #[test]
@@ -290,9 +273,7 @@ mod tests {
 
         assert_eq!(
             config.validate(),
-            Err(ConfigValidationError::UnsupportedTranscriptionModel(
-                "custom.bin".to_owned()
-            ))
+            Err(ConfigValidationError::UnsupportedTranscriptionModel("custom.bin".to_owned()))
         );
     }
 
@@ -304,10 +285,7 @@ mod tests {
             ..TranscriptionConfig::default()
         };
 
-        assert_eq!(
-            config.resolved_model_path(),
-            PathBuf::from("/tmp/ptt-models/custom-model.bin")
-        );
+        assert_eq!(config.resolved_model_path(), PathBuf::from("/tmp/ptt-models/custom-model.bin"));
     }
 
     #[test]
@@ -323,9 +301,6 @@ mod tests {
         )
         .expect("gpu preference override should deserialize");
 
-        assert_eq!(
-            config.transcription.gpu.preference,
-            AccelerationPreference::CpuOnly
-        );
+        assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
     }
 }

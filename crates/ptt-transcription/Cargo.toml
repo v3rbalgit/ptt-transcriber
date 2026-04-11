@@ -27,3 +27,6 @@ whisper-backend = [
 gpu-cuda = ["whisper-backend", "whisper-rs/cuda"]
 gpu-metal = ["whisper-backend", "whisper-rs/metal"]
 gpu-vulkan = ["whisper-backend", "whisper-rs/vulkan"]
+
+[lints]
+workspace = true

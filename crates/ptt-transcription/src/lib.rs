@@ -4,17 +4,17 @@
 //! before any concrete backend integration is introduced.
 
 mod error;
-mod transcript;
 mod transcriber;
+mod transcript;
 
 #[cfg(feature = "whisper-backend")]
 mod model_manager;
 #[cfg(feature = "whisper-backend")]
 mod whisper;
 
-pub use crate::error::{Result, TranscriptionError, TranscriptRejection};
-pub use crate::transcript::Transcript;
+pub use crate::error::{Result, TranscriptRejection, TranscriptionError};
 pub use crate::transcriber::Transcriber;
+pub use crate::transcript::Transcript;
 
 #[cfg(feature = "whisper-backend")]
 pub use crate::model_manager::{ModelReadiness, WhisperModelManager};

@@ -42,10 +42,7 @@ mod tests {
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
-        assert_eq!(
-            config.transcription.gpu.preference,
-            AccelerationPreference::Auto
-        );
+        assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert_eq!(config.output.mode, OutputMode::Paste);
     }
 
@@ -74,16 +71,10 @@ mod tests {
         .expect("valid config should load");
 
         assert_eq!(config.hotkey.shortcut, "F9");
-        assert_eq!(
-            config.audio.selected_input_device.as_deref(),
-            Some("Podcast Mic")
-        );
+        assert_eq!(config.audio.selected_input_device.as_deref(), Some("Podcast Mic"));
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
-        assert_eq!(
-            config.transcription.gpu.preference,
-            AccelerationPreference::CpuOnly
-        );
+        assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
         assert!(!config.output.restore_clipboard);
     }

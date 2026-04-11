@@ -7,9 +7,15 @@ license.workspace = true
 [features]
 default = ["whisper-backend"]
 whisper-backend = ["dep:ptt-transcription", "ptt-transcription/whisper-backend", "dep:tokio"]
+gpu-cuda = ["whisper-backend", "ptt-transcription/gpu-cuda"]
+gpu-metal = ["whisper-backend", "ptt-transcription/gpu-metal"]
+gpu-vulkan = ["whisper-backend", "ptt-transcription/gpu-vulkan"]
 
 [dependencies]
 ptt-config = { path = "../../crates/ptt-config" }
 ptt-core = { path = "../../crates/ptt-core" }
 ptt-transcription = { path = "../../crates/ptt-transcription", optional = true }
 tokio = { workspace = true, optional = true }
+
+[lints]
+workspace = true
