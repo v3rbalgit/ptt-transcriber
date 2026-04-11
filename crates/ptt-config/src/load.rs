@@ -41,7 +41,7 @@ mod tests {
 
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
-        assert_eq!(config.transcription.model, "base");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.output.mode, OutputMode::Paste);
     }
 

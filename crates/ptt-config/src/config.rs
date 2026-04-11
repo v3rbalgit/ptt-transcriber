@@ -1,6 +1,10 @@
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 
-use crate::defaults::{default_model, default_restore_clipboard, default_shortcut};
+use crate::defaults::{
+    default_model, default_model_directory, default_restore_clipboard, default_shortcut,
+};
 use crate::error::ConfigValidationError;
 
 /// Top-level application configuration.
@@ -30,6 +34,10 @@ impl AppConfig {
 
         if self.transcription.model.trim().is_empty() {
             return Err(ConfigValidationError::EmptyTranscriptionModel);
+        }
+
+        if self.transcription.model_directory.as_os_str().is_empty() {
+            return Err(ConfigValidationError::EmptyModelDirectory);
         }
 
         Ok(())
@@ -82,6 +90,9 @@ pub struct TranscriptionConfig {
     /// outside the first implementation slice.
     #[serde(default = "default_model")]
     pub model: String,
+    /// Directory containing local Whisper model files.
+    #[serde(default = "default_model_directory")]
+    pub model_directory: PathBuf,
 }
 
 impl Default for TranscriptionConfig {
@@ -89,7 +100,20 @@ impl Default for TranscriptionConfig {
         Self {
             backend: TranscriptionBackend::Local,
             model: default_model(),
+            model_directory: default_model_directory(),
         }
+    }
+}
+
+impl TranscriptionConfig {
+    /// Resolves the expected local model path from the current configuration.
+    pub fn resolved_model_path(&self) -> PathBuf {
+        self.model_directory.join(&self.model)
+    }
+
+    /// Exposes the configured model directory as a path reference.
+    pub fn model_directory(&self) -> &Path {
+        &self.model_directory
     }
 }
 
@@ -134,7 +158,8 @@ mod tests {
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.audio.selected_input_device, None);
         assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
-        assert_eq!(config.transcription.model, "base");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Paste);
         assert!(config.output.restore_clipboard);
     }
@@ -167,6 +192,36 @@ mod tests {
         assert_eq!(
             config.validate(),
             Err(ConfigValidationError::EmptyTranscriptionModel)
+        );
+    }
+
+    #[test]
+    fn validation_rejects_empty_model_directory() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model_directory: PathBuf::new(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            config.validate(),
+            Err(ConfigValidationError::EmptyModelDirectory)
+        );
+    }
+
+    #[test]
+    fn resolved_model_path_joins_directory_and_model_name() {
+        let config = TranscriptionConfig {
+            model: "custom-model.bin".to_owned(),
+            model_directory: PathBuf::from("/tmp/ptt-models"),
+            ..TranscriptionConfig::default()
+        };
+
+        assert_eq!(
+            config.resolved_model_path(),
+            PathBuf::from("/tmp/ptt-models/custom-model.bin")
         );
     }
 }
