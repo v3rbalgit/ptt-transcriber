@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ptt_audio::NormalizedAudio;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -9,18 +9,27 @@ use crate::transcript::Transcript;
 
 /// `whisper-rs`-backed transcriber for local on-device transcription.
 ///
-/// This Step 2 implementation only owns model initialization and inference.
-/// Model download, warmup policy, accelerator selection, and richer runtime
-/// configuration are intentionally deferred to later Milestone 4 steps.
+/// This implementation owns local model initialization, explicit model
+/// availability checks, and a lightweight warmup hook.
+/// Model download, accelerator selection, and richer runtime configuration are
+/// intentionally deferred to later Milestone 4 steps.
 #[derive(Debug)]
 pub struct WhisperTranscriber {
     context: WhisperContext,
+    model_path: PathBuf,
+    warmed_up: bool,
 }
 
 impl WhisperTranscriber {
     /// Loads a Whisper model from a local path.
     pub fn new(model_path: impl AsRef<Path>) -> Result<Self> {
         let model_path = model_path.as_ref();
+        if !model_path.is_file() {
+            return Err(TranscriptionError::ModelNotFound {
+                path: model_path.display().to_string(),
+            });
+        }
+
         let model_path =
             model_path
                 .to_str()
@@ -37,7 +46,36 @@ impl WhisperTranscriber {
                     message: error.to_string(),
                 })?;
 
-        Ok(Self { context })
+        Ok(Self {
+            context,
+            model_path: model_path.into(),
+            warmed_up: false,
+        })
+    }
+
+    /// Returns the local model file backing this transcriber.
+    pub fn model_path(&self) -> &Path {
+        &self.model_path
+    }
+
+    /// Returns whether the backend has already paid its one-time setup cost via
+    /// an explicit warmup call or a first successful transcription path.
+    pub fn is_warmed_up(&self) -> bool {
+        self.warmed_up
+    }
+
+    /// Prepares the backend for future transcriptions without running a fake
+    /// inference request. This validates that a state can be created and moves
+    /// one-time setup off the first user-triggered transcription path.
+    pub fn warmup(&mut self) -> Result<()> {
+        self.context
+            .create_state()
+            .map_err(|error| TranscriptionError::WarmupFailed {
+                message: error.to_string(),
+            })?;
+
+        self.warmed_up = true;
+        Ok(())
     }
 
     fn default_params() -> FullParams<'static, 'static> {
@@ -100,6 +138,7 @@ impl Transcriber for WhisperTranscriber {
             transcript.push_str(segment.trim());
         }
 
+        self.warmed_up = true;
         Transcript::new(transcript)
     }
 }
@@ -109,10 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_returns_model_init_error_for_missing_path() {
+    fn new_returns_model_not_found_for_missing_path() {
         let error = WhisperTranscriber::new("/definitely/missing/model.bin")
             .expect_err("missing model path should fail");
 
-        assert!(matches!(error, TranscriptionError::ModelInitFailed { .. }));
+        assert!(matches!(error, TranscriptionError::ModelNotFound { .. }));
     }
 }

@@ -18,10 +18,14 @@ pub enum TranscriptRejection {
 pub enum TranscriptionError {
     #[error(transparent)]
     Rejected(#[from] TranscriptRejection),
+    #[error("transcription model not found at {path}")]
+    ModelNotFound { path: String },
     #[error("failed to initialize transcription model: {message}")]
     ModelInitFailed { message: String },
     #[error("invalid audio for transcription: {message}")]
     InvalidAudio { message: String },
+    #[error("transcription backend warmup failed: {message}")]
+    WarmupFailed { message: String },
     #[error("transcription backend failed: {message}")]
     BackendFailure { message: String },
 }
