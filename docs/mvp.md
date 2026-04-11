@@ -25,8 +25,8 @@ The product should feel like a background utility rather than a destination app:
 
 - Linux Wayland support
 - Live partial/streaming transcripts
+- Hosted API transcription (local-first only for MVP)
 - Multiple simultaneous transcription backends
-- GPU-specific optimization work
 - App-specific paste strategies for terminals and niche editors
 - Rich GUI settings surface before the core loop is stable
 
@@ -34,7 +34,8 @@ The product should feel like a background utility rather than a destination app:
 
 - One configurable global push-to-talk shortcut
 - One selected microphone with fallback to system default if needed
-- One transcription backend for the first usable build
+- One transcription backend for the first usable build: local-first `whisper-rs`
+- GPU acceleration as a first-class path where available, with CPU as the required baseline
 - Clipboard fallback when text insertion fails
 - Configuration and control surfaces that are simple and inspectable
 - Clear error reporting for microphone, permission, hotkey, and insertion failures

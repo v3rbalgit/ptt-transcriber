@@ -53,7 +53,26 @@ Converts captured input into the format expected by the chosen transcription bac
 
 ### Transcription adapter
 
-Accepts prepared audio and returns either a transcript or a typed failure. The daemon should not care whether the backend is local or remote.
+Accepts prepared audio and returns either a transcript or a typed failure. The initial and only MVP backend is `whisper-rs`, running locally. The adapter boundary is narrow: a trait that takes normalized PCM and returns a transcript string or a typed error. This keeps the daemon orchestration independent of the transcription implementation.
+
+The backend abstraction is intentionally minimal for now. It exists so a future hosted API or alternate local runtime can be added without reshaping the orchestrator, but multi-backend support is not an MVP goal.
+
+#### Model lifecycle
+
+The `whisper-rs` adapter owns model download, caching, and warmup:
+
+- On startup, check for the configured model file in the local cache directory. If missing, begin a managed download and keep transcription unavailable until the model is ready.
+- Model warmup (initial load into memory) should happen at startup or on first use, not on every transcription call. The goal is to hide the one-time model load latency from the push-to-talk path.
+- Model selection is configurable. The default is `base.en` quantized (Q5), balancing accuracy and memory for typical 10-15s push-to-talk clips.
+
+#### GPU-aware configuration
+
+GPU acceleration is a first-class path where available, not an afterthought:
+
+- The release/build strategy should produce GPU-capable builds where appropriate: CUDA (NVIDIA), Metal (macOS), Vulkan (Linux/Intel/AMD). At runtime, the adapter probes which compiled acceleration paths are actually usable on the current machine.
+- CPU is the required baseline. Every transcription path must work on CPU alone. GPU is a performance improvement, not a functional gate.
+- The config surface exposes accelerator preference, GPU device selection where supported, and CPU thread count. These are runtime-tunable where possible.
+- If GPU initialization fails at startup, the adapter falls back to CPU silently and logs the fallback. The user should not need to intervene.
 
 ### Output adapter
 
@@ -121,6 +140,7 @@ The architecture assumes failure is normal and recoverable.
 - Streaming transcript UX
 - Multi-profile support
 - Advanced tray/GUI management
-- Backend-specific optimization work
+- Hosted API transcription backends
+- Multiple simultaneous transcription backends
 
 Those can all be layered later if the initial daemon and adapter boundaries stay clean.
