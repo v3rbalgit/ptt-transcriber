@@ -827,6 +827,15 @@ name = "ptt-core"
 version = "0.1.0"
 
 [[package]]
+name = "ptt-output"
+version = "0.1.0"
+dependencies = [
+ "ptt-config",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "ptt-transcriber"
 version = "0.1.0"
 dependencies = [
