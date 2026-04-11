@@ -136,6 +136,14 @@ Needs explicit handling for microphone and accessibility-related permissions. Th
 
 Needs X11-specific hotkey and output behavior. Linux desktop differences should be isolated inside platform adapters instead of branching through core logic.
 
+Current output adapter choice for Linux X11:
+
+- clipboard read/write/restore uses `arboard`
+- paste triggering uses `xdotool`
+- `xdotool` is treated as an optional runtime dependency rather than something assumed to be preinstalled
+- if paste triggering is unavailable, the transcript remains on the clipboard as the fallback path
+- this is a tactical X11-first implementation choice; the intended follow-up is to replace `xdotool` with a native cross-platform adapter path based on `enigo` once the current platform slice is stable
+
 ## Failure handling
 
 The architecture assumes failure is normal and recoverable.

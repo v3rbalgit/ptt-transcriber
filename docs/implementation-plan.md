@@ -110,6 +110,19 @@ Test focus:
 
 Purpose: make transcript delivery reliable before full daemon integration.
 
+Status: **In progress.** The repo now includes:
+
+- pure `ptt-output` delivery boundary
+- typed delivery request/outcome/error model
+- Linux X11 clipboard adapter via `arboard`
+- Linux X11 paste adapter via `xdotool`
+- fallback to clipboard-only delivery when paste triggering is unavailable
+
+Current adapter posture:
+
+- `xdotool` is accepted as the short-term Linux X11 bridge for MVP progress
+- the planned follow-up direction is to move toward `enigo` as the native cross-platform delivery adapter once the current X11 step is fully settled
+
 Suggested outputs:
 - output mode abstraction
 - clipboard fallback path
@@ -172,3 +185,5 @@ Before moving between milestones, we should confirm:
 ## Next implementation slice
 
 The next task is to finish the remaining **Milestone 4 validation gap on macOS/Metal**, then move to **Milestone 5 — output boundary**.
+
+The next task is to wire the output boundary into the app-level orchestration layer so completed transcripts can actually be delivered through the configured mode.

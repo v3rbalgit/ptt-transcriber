@@ -10,7 +10,7 @@ The intended MVP is a background application for **Windows**, **macOS**, and **L
 
 ## Current status
 
-Docs scaffold, workspace bootstrap, config/core/audio slices, the transcription boundary, the `whisper-rs` backend, model download/readiness, and GPU-aware capability reporting are implemented and committed locally.
+Docs scaffold, workspace bootstrap, config/core/audio slices, the transcription boundary, the `whisper-rs` backend, model download/readiness, GPU-aware capability reporting, and the first Linux X11 output adapters are implemented and committed locally.
 
 ## MVP direction
 
@@ -54,4 +54,12 @@ The current remaining validation gap inside Milestone 4 is **Metal/macOS-specifi
 - `gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
 - `gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
 
-After that, the next implementation slice is the **output boundary** and then end-to-end daemon orchestration.
+The current output delivery status is:
+
+- pure `ptt-output` boundary implemented
+- Linux X11 clipboard adapter via `arboard`
+- Linux X11 paste adapter via `xdotool`
+- `xdotool` treated as an **optional runtime dependency**; if it is unavailable, delivery falls back to clipboard-only behavior
+- `xdotool` is a current Linux X11 bridge, not the intended long-term cross-platform solution; the expected follow-up direction is to converge on `enigo` as the native cross-platform adapter path once the current X11 milestone work is complete
+
+After that, the next implementation slice is **app-level output orchestration** and then end-to-end daemon orchestration.

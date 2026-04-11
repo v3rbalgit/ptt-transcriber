@@ -51,6 +51,13 @@ Required MVP smoke-test targets:
 - macOS
 - Linux X11
 
+For Linux X11 output delivery specifically:
+
+- clipboard behavior is validated in-process with fake ports and a real adapter layer
+- `xdotool` should be treated as an optional runtime dependency in manual testing
+- missing `xdotool` must degrade to clipboard-only delivery rather than failing the whole flow
+- the current `xdotool` path should be viewed as an X11-specific bridge; when `enigo` becomes the preferred cross-platform adapter, this test section should be updated to validate the native path directly
+
 ## Test matrix by slice
 
 | Slice | Unit | Contract | Integration | Manual |
