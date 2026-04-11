@@ -1,0 +1,9 @@
+[package]
+name = "ptt-transcriber"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ptt-config = { path = "../../crates/ptt-config" }
+ptt-core = { path = "../../crates/ptt-core" }
