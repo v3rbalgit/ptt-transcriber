@@ -126,10 +126,21 @@ Every transcription test must pass on a CPU-only build (compiled without GPU fea
 
 GPU tests are supplemental, not required for all environments:
 
-- Run only when a compatible GPU is available on the test machine.
+- Run only when a compatible GPU and toolchain are available on the test machine.
 - Verify that GPU path produces the same transcript as CPU path for identical input.
 - Verify that GPU init failure triggers CPU fallback without data loss.
-- These tests are marked `#[ignore]` by default and activated with a feature flag or env var on machines with GPU hardware.
+- Validate each backend in the environment that actually supports it:
+  - CUDA on CUDA-capable Linux or Windows machines
+  - Vulkan on Vulkan-capable Linux or Windows machines with a suitable `glslc`
+  - Metal on macOS only
+
+Current validated matrix for this repo:
+
+- ✅ `cargo test`
+- ✅ `cargo test -p ptt-transcription --no-default-features`
+- ✅ `cargo test -p ptt-transcription --features gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
+- ✅ `cargo test -p ptt-transcription --features gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+- ⏳ Metal validation pending on macOS
 
 ## Manual smoke-test outline
 

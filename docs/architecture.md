@@ -69,10 +69,21 @@ The `whisper-rs` adapter owns model download, caching, and warmup:
 
 GPU acceleration is a first-class path where available, not an afterthought:
 
-- The release/build strategy should produce GPU-capable builds where appropriate: CUDA (NVIDIA), Metal (macOS), Vulkan (Linux/Intel/AMD). At runtime, the adapter probes which compiled acceleration paths are actually usable on the current machine.
+- The release/build strategy should produce GPU-capable builds where appropriate: CUDA (NVIDIA), Metal (macOS), Vulkan (Linux/Intel/AMD). At runtime, the adapter reports which compiled path the current build contains and applies the configured accelerator preference.
 - CPU is the required baseline. Every transcription path must work on CPU alone. GPU is a performance improvement, not a functional gate.
-- The config surface exposes accelerator preference, GPU device selection where supported, and CPU thread count. These are runtime-tunable where possible.
-- If GPU initialization fails at startup, the adapter falls back to CPU silently and logs the fallback. The user should not need to intervene.
+- The config surface exposes accelerator preference (`auto` or `cpu_only`) and startup reporting shows the effective execution path. Device-level selection is deferred until a later slice.
+- Validation is backend-specific, not universal: CUDA, Vulkan, and Metal are expected to be built and verified on the environments that actually support those toolchains.
+
+#### Current backend validation boundary
+
+The current implementation has validated these execution/build paths:
+
+- CPU/default build on Linux
+- no-default-features boundary for `ptt-transcription`
+- CUDA build on Linux with `CMAKE_CUDA_ARCHITECTURES=86-real`
+- Vulkan build on Linux with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+
+Metal remains intentionally deferred to macOS validation because it is not buildable on Linux.
 
 ### Output adapter
 

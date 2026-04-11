@@ -10,7 +10,7 @@ The intended MVP is a background application for **Windows**, **macOS**, and **L
 
 ## Current status
 
-Docs scaffold, workspace bootstrap, and the config/core/audio slices are implemented and committed locally. The next implementation slice is the transcription boundary (Milestone 4).
+Docs scaffold, workspace bootstrap, config/core/audio slices, the transcription boundary, the `whisper-rs` backend, model download/readiness, and GPU-aware capability reporting are implemented and committed locally.
 
 ## MVP direction
 
@@ -33,6 +33,25 @@ Docs scaffold, workspace bootstrap, and the config/core/audio slices are impleme
 - We are not depending on unreleased CPAL features for the initial build.
 - CPAL is treated as working on PipeWire-based Linux systems today through released compatibility paths; native PipeWire backend support is upstream but unreleased.
 
+## Local development workflow
+
+This repo now uses `just` for the common local quality gates:
+
+- `just quality` — format check, clippy, tests, and build
+- `just quality-gpu-linux` — no-default-features transcription check plus the validated Linux GPU matrix
+
+The Linux GPU recipes bake in the current known-good local overrides:
+
+- CUDA: `CMAKE_CUDA_ARCHITECTURES=86-real`
+- Vulkan: `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+
 ## Next implementation slice
 
-The next task is the transcription boundary (Milestone 4): a narrow transcription trait, `whisper-rs` adapter, model management/warmup, GPU-aware configuration, and CPU fallback verification.
+The current remaining validation gap inside Milestone 4 is **Metal/macOS-specific GPU verification**. On this Linux machine, the validated matrix is:
+
+- CPU/default build
+- `ptt-transcription` with `--no-default-features`
+- `gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
+- `gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+
+After that, the next implementation slice is the **output boundary** and then end-to-end daemon orchestration.

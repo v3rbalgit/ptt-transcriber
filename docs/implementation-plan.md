@@ -68,17 +68,33 @@ Test focus:
 
 Purpose: add local-first `whisper-rs` behind a stable, narrow interface with GPU-aware architecture and CPU baseline.
 
+Status: **Mostly implemented.** The repo now includes:
+
+- pure transcription boundary crate
+- feature-gated `whisper-rs` backend
+- local model path configuration and readiness probing
+- managed local model download with temp-file validation
+- GPU-aware configuration and startup capability reporting
+
+Current local validation status:
+
+- ✅ CPU/default path
+- ✅ `ptt-transcription --no-default-features`
+- ✅ `gpu-cuda` on Linux with `CMAKE_CUDA_ARCHITECTURES=86-real`
+- ✅ `gpu-vulkan` on Linux with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+- ⏳ `gpu-metal` still pending on macOS
+
 Step-by-step:
 
-1. **Transcription trait.** Define a minimal `Transcriber` trait that takes `NormalizedAudio` and returns `Result<Transcript, TranscriptionError>`. Put it in a dedicated transcription crate or similarly narrow module. Keep it small: one method, typed errors, no backend-specific types leaking through.
+1. **Transcription trait.** Define a minimal `Transcriber` trait that takes `NormalizedAudio` and returns `Result<Transcript, TranscriptionError>`. Put it in a dedicated transcription crate or similarly narrow module. Keep it small: one method, typed errors, no backend-specific types leaking through. **Done.**
 
-2. **whisper-rs adapter.** Implement the trait against `whisper-rs`. Handle model loading, context creation, and the transcription call path. Map whisper-rs errors into the domain `TranscriptionError` enum. Keep the pure trait boundary free of backend-specific types.
+2. **whisper-rs adapter.** Implement the trait against `whisper-rs`. Handle model loading, context creation, and the transcription call path. Map whisper-rs errors into the domain `TranscriptionError` enum. Keep the pure trait boundary free of backend-specific types. **Done.**
 
-3. **Model management and warmup.** Implement model download, local caching (`~/.config/ptt-transcriber/models/`), and startup warmup. The model should be loaded into memory at daemon startup, not on every transcription call. If the model file is missing at startup, the app should begin download and keep transcription unavailable until the model is ready. Log progress and surface download failures clearly.
+3. **Model management and warmup.** Implement model download, local caching (`~/.config/ptt-transcriber/models/`), and startup warmup. The model should be loaded into memory at daemon startup, not on every transcription call. If the model file is missing at startup, the app should begin download and keep transcription unavailable until the model is ready. Log progress and surface download failures clearly. **Done for Linux CPU/CUDA/Vulkan paths.**
 
-4. **GPU-aware configuration and capability selection.** Build for the appropriate acceleration paths per target (CUDA, Metal, Vulkan where supported), then probe at startup which compiled path is actually usable on the current machine. Expose accelerator preference, GPU device selection where supported, and CPU thread count in config. If GPU init fails, fall back to CPU silently with a log entry. CPU must always work; GPU is a performance path, not a functional gate. Config should allow the user to force CPU mode.
+4. **GPU-aware configuration and capability selection.** Build for the appropriate acceleration paths per target (CUDA, Metal, Vulkan where supported), then probe at startup which compiled path is actually usable on the current machine. Expose accelerator preference, GPU device selection where supported, and CPU thread count in config. If GPU init fails, fall back to CPU silently with a log entry. CPU must always work; GPU is a performance path, not a functional gate. Config should allow the user to force CPU mode. **Implemented with startup capability reporting; Metal verification still pending.**
 
-5. **CPU fallback verification.** Run the full transcription test suite on CPU-only builds (no GPU feature flags). Verify that every test passes without GPU, that fallback from failed GPU init works, and that representative CPU latency for typical 10-15s push-to-talk clips is measured and documented.
+5. **CPU fallback verification.** Run the full transcription test suite on CPU-only builds (no GPU feature flags). Verify that every test passes without GPU, that fallback from failed GPU init works, and that representative CPU latency for typical 10-15s push-to-talk clips is measured and documented. **Partially complete.** CPU baseline and Linux GPU build validation are done; Metal/macOS verification and broader runtime fallback evidence remain.
 
 Test focus:
 - valid audio input produces a transcript
@@ -155,4 +171,4 @@ Before moving between milestones, we should confirm:
 
 ## Next implementation slice
 
-The next task is **Milestone 4: transcription boundary**. The config, state machine, and audio capture slices are already in place. The transcription trait and `whisper-rs` adapter are the next pieces needed to close the press-to-transcript loop.
+The next task is to finish the remaining **Milestone 4 validation gap on macOS/Metal**, then move to **Milestone 5 — output boundary**.
