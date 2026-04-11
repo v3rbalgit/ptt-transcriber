@@ -1,0 +1,16 @@
+# Docs overview
+
+Read these documents in order:
+
+1. [`mvp.md`](mvp.md)
+2. [`architecture.md`](architecture.md)
+3. [`implementation-plan.md`](implementation-plan.md)
+4. [`testing-strategy.md`](testing-strategy.md)
+
+This order moves from product boundary to system shape to execution order to verification.
+
+## Notes
+
+- The MVP explicitly excludes Wayland.
+- The CPAL/PipeWire wording in these docs is intentionally precise: released CPAL works on PipeWire-based systems today through compatibility layers, while native PipeWire host support is merged upstream but not yet part of the released crate we plan to start from.
+- These docs stop before workspace/crate setup on purpose.
