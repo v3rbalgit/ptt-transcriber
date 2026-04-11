@@ -58,7 +58,7 @@ Required MVP smoke-test targets:
 | Config | Yes | No | Limited | No |
 | State machine | Yes | No | Yes | No |
 | Recording session | Limited | Yes | Yes | Yes |
-| Transcription adapter | Limited | Yes | Yes | Yes |
+| Transcription adapter | Yes | Yes | Yes | Yes |
 | Output adapter | Limited | Yes | Yes | Yes |
 | Orchestrator | Yes | Yes | Yes | Yes |
 
@@ -80,12 +80,56 @@ Required MVP smoke-test targets:
 
 - a valid audio buffer yields a transcript or a typed backend error
 - blank output is treated explicitly rather than silently accepted
+- model download failure surfaces as a typed error, not a panic
+- model cache hit skips download; cache miss triggers download
+- GPU initialization failure falls back to CPU silently with a log entry
+- CPU-only build (no GPU feature flags) passes all transcription tests
+- forced CPU mode via config disables GPU even when available
+- low-confidence or empty transcript is returned as a distinct result, not swallowed
 
 ### Output delivery
 
 - transcript insertion success is observable
 - transcript insertion failure falls back to clipboard behavior
 - fallback path preserves the transcript
+
+## Transcription-slice test patterns
+
+### Fake backend for contract tests
+
+A `FakeTranscriber` implementing the `Transcriber` trait should cover:
+
+- returns a fixed transcript for any valid input
+- returns a typed error for configured failure cases
+- returns blank/low-confidence for configured edge cases
+- tracks call count for orchestrator verification
+
+This fake lives in the test module and never touches `whisper-rs` or real model files.
+
+### Model and config failure modes
+
+Tests should cover:
+
+- model file missing at startup (download path)
+- model download network failure
+- model file corrupted or wrong format
+- config specifies nonexistent GPU device
+- config forces CPU mode when GPU is available
+
+These tests use a mock model loader that simulates each failure without hitting the network or filesystem.
+
+### CPU-baseline verification
+
+Every transcription test must pass on a CPU-only build (compiled without GPU feature flags). This is the required baseline. CI should run the test suite in CPU-only mode as the default gate.
+
+### GPU-capability-aware testing
+
+GPU tests are supplemental, not required for all environments:
+
+- Run only when a compatible GPU is available on the test machine.
+- Verify that GPU path produces the same transcript as CPU path for identical input.
+- Verify that GPU init failure triggers CPU fallback without data loss.
+- These tests are marked `#[ignore]` by default and activated with a feature flag or env var on machines with GPU hardware.
 
 ## Manual smoke-test outline
 

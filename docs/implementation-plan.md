@@ -26,14 +26,14 @@ Exit criteria:
 
 Purpose: create the Rust workspace only after the docs are accepted.
 
-Suggested outputs:
-- binary entrypoint for the daemon
-- library crate(s) for domain and adapters
-- config schema and startup wiring skeleton
+Status: **Done.** Docs scaffold, workspace bootstrap, config, core state machine, and audio boundary slices are implemented and committed locally.
 
-Test focus:
-- config parsing defaults and validation
-- boot-time error surfaces
+Implemented:
+- binary entrypoint for the daemon (`apps/ptt-transcriber`)
+- library crates: `ptt-config`, `ptt-core`, `ptt-audio`
+- config schema, defaults, validation, and explicit TOML loading
+- push-to-talk state machine with full test coverage
+- recording-session boundary and normalized audio contract
 
 ### Milestone 2 — push-to-talk state machine
 
@@ -66,17 +66,29 @@ Test focus:
 
 ### Milestone 4 — transcription boundary
 
-Purpose: add a single backend behind a stable interface.
+Purpose: add local-first `whisper-rs` behind a stable, narrow interface with GPU-aware architecture and CPU baseline.
 
-Suggested outputs:
-- transcription trait/interface
-- one concrete backend implementation
-- typed error mapping
+Step-by-step:
+
+1. **Transcription trait.** Define a minimal `Transcriber` trait that takes `NormalizedAudio` and returns `Result<Transcript, TranscriptionError>`. Put it in a dedicated transcription crate or similarly narrow module. Keep it small: one method, typed errors, no backend-specific types leaking through.
+
+2. **whisper-rs adapter.** Implement the trait against `whisper-rs`. Handle model loading, context creation, and the transcription call path. Map whisper-rs errors into the domain `TranscriptionError` enum. Keep the pure trait boundary free of backend-specific types.
+
+3. **Model management and warmup.** Implement model download, local caching (`~/.config/ptt-transcriber/models/`), and startup warmup. The model should be loaded into memory at daemon startup, not on every transcription call. If the model file is missing at startup, the app should begin download and keep transcription unavailable until the model is ready. Log progress and surface download failures clearly.
+
+4. **GPU-aware configuration and capability selection.** Build for the appropriate acceleration paths per target (CUDA, Metal, Vulkan where supported), then probe at startup which compiled path is actually usable on the current machine. Expose accelerator preference, GPU device selection where supported, and CPU thread count in config. If GPU init fails, fall back to CPU silently with a log entry. CPU must always work; GPU is a performance path, not a functional gate. Config should allow the user to force CPU mode.
+
+5. **CPU fallback verification.** Run the full transcription test suite on CPU-only builds (no GPU feature flags). Verify that every test passes without GPU, that fallback from failed GPU init works, and that representative CPU latency for typical 10-15s push-to-talk clips is measured and documented.
 
 Test focus:
-- valid audio input path
-- backend failure propagation
-- blank/low-confidence response handling
+- valid audio input produces a transcript
+- backend failure maps to typed `TranscriptionError`
+- blank or low-confidence output is handled explicitly
+- model download failure surfaces clearly
+- model cache hit/miss behavior
+- GPU init failure falls back to CPU
+- CPU-only build passes all tests
+- forced CPU mode via config works
 
 ### Milestone 5 — output boundary
 
@@ -141,10 +153,6 @@ Before moving between milestones, we should confirm:
 - new behavior did not leak platform concerns into the core domain,
 - the next slice does not require redesigning the previous one.
 
-## First code milestone recommendation
+## Next implementation slice
 
-When we start coding, the first implementation task should be:
-
-**config + push-to-talk state machine**, with tests, before any real microphone or hotkey integration.
-
-That gives us a stable core loop to hang the OS-facing pieces on later.
+The next task is **Milestone 4: transcription boundary**. The config, state machine, and audio capture slices are already in place. The transcription trait and `whisper-rs` adapter are the next pieces needed to close the press-to-transcript loop.
