@@ -1,87 +1,51 @@
 use ptt_transcription::Transcript;
 
-use crate::delivery::{ClipboardRestoreStatus, DeliveryMethod, DeliveryMode, DeliveryOutcome, DeliveryRequest};
-use crate::error::{ClipboardFailure, OutputError, PasteFailure, Result};
+use crate::delivery::{DeliveryMethod, DeliveryMode};
+use crate::error::{ClipboardFailure, OutputError, Result, TextInjectionFailure};
 
 /// Output delivery boundary used by later app/platform adapters.
 pub trait OutputSink: Send {
-    fn deliver(&mut self, transcript: &Transcript, request: DeliveryRequest) -> Result<DeliveryOutcome>;
+    fn deliver(&mut self, transcript: &Transcript, mode: DeliveryMode) -> Result<DeliveryMethod>;
 }
 
 /// Clipboard operations required by the pure output boundary.
 pub trait ClipboardPort {
-    fn read_text(&mut self) -> std::result::Result<Option<String>, ClipboardFailure>;
     fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure>;
-    fn restore_text(&mut self, previous: Option<&str>) -> std::result::Result<(), ClipboardFailure>;
 }
 
-/// Paste-trigger operations required by the pure output boundary.
-pub trait PastePort {
-    fn paste_clipboard(&mut self) -> std::result::Result<(), PasteFailure>;
+/// Native text injection operations required by the output boundary.
+pub trait TextInjector {
+    fn inject_text(&mut self, text: &str) -> std::result::Result<(), TextInjectionFailure>;
 }
 
-/// Clipboard-backed sink with explicit paste fallback behavior.
+/// Output sink that either injects text directly or writes it to the clipboard.
 #[derive(Debug)]
-pub struct ClipboardPastingSink<C, P> {
+pub struct DirectInjectorSink<C, I> {
     clipboard: C,
-    paste: P,
+    injector: I,
 }
 
-impl<C, P> ClipboardPastingSink<C, P> {
-    pub fn new(clipboard: C, paste: P) -> Self {
-        Self { clipboard, paste }
+impl<C, I> DirectInjectorSink<C, I> {
+    pub fn new(clipboard: C, injector: I) -> Self {
+        Self { clipboard, injector }
     }
 }
 
-impl<C, P> OutputSink for ClipboardPastingSink<C, P>
+impl<C, I> OutputSink for DirectInjectorSink<C, I>
 where
     C: ClipboardPort + Send,
-    P: PastePort + Send,
+    I: TextInjector + Send,
 {
-    fn deliver(&mut self, transcript: &Transcript, request: DeliveryRequest) -> Result<DeliveryOutcome> {
-        match request.mode {
+    fn deliver(&mut self, transcript: &Transcript, mode: DeliveryMode) -> Result<DeliveryMethod> {
+        match mode {
             DeliveryMode::ClipboardOnly => {
                 self.clipboard.write_text(transcript.text())?;
-
-                Ok(DeliveryOutcome {
-                    method: DeliveryMethod::ClipboardOnly,
-                    restore_status: ClipboardRestoreStatus::NotRequested,
-                })
+                Ok(DeliveryMethod::ClipboardOnly)
             }
-            DeliveryMode::Paste => {
-                let previous = if request.restore_clipboard {
-                    self.clipboard.read_text()?
-                } else {
-                    None
-                };
-
-                self.clipboard.write_text(transcript.text())?;
-
-                match self.paste.paste_clipboard() {
-                    Ok(()) => {
-                        let restore_status = if request.restore_clipboard {
-                            match self.clipboard.restore_text(previous.as_deref()) {
-                                Ok(()) => ClipboardRestoreStatus::Restored,
-                                Err(error) => ClipboardRestoreStatus::Failed {
-                                    message: error.to_string(),
-                                },
-                            }
-                        } else {
-                            ClipboardRestoreStatus::NotRequested
-                        };
-
-                        Ok(DeliveryOutcome {
-                            method: DeliveryMethod::ClipboardPaste,
-                            restore_status,
-                        })
-                    }
-                    Err(PasteFailure::Unavailable) => Ok(DeliveryOutcome {
-                        method: DeliveryMethod::ClipboardFallback,
-                        restore_status: ClipboardRestoreStatus::NotRequested,
-                    }),
-                    Err(error) => Err(OutputError::Paste(error)),
-                }
-            }
+            DeliveryMode::Inject => match self.injector.inject_text(transcript.text()) {
+                Ok(()) => Ok(DeliveryMethod::TextInjection),
+                Err(error) => Err(OutputError::TextInjection(error)),
+            },
         }
     }
 }
@@ -93,9 +57,7 @@ mod tests {
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum FakeClipboardBehavior {
         Healthy,
-        ReadFails,
         WriteFails,
-        RestoreFails,
     }
 
     #[derive(Debug, Clone)]
@@ -103,7 +65,6 @@ mod tests {
         current: Option<String>,
         behavior: FakeClipboardBehavior,
         writes: Vec<String>,
-        restores: Vec<Option<String>>,
     }
 
     impl FakeClipboard {
@@ -112,7 +73,6 @@ mod tests {
                 current: Some("existing clipboard".to_owned()),
                 behavior: FakeClipboardBehavior::Healthy,
                 writes: Vec::new(),
-                restores: Vec::new(),
             }
         }
 
@@ -125,16 +85,6 @@ mod tests {
     }
 
     impl ClipboardPort for FakeClipboard {
-        fn read_text(&mut self) -> std::result::Result<Option<String>, ClipboardFailure> {
-            if self.behavior == FakeClipboardBehavior::ReadFails {
-                return Err(ClipboardFailure::Read {
-                    message: "clipboard read failed".to_owned(),
-                });
-            }
-
-            Ok(self.current.clone())
-        }
-
         fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure> {
             if self.behavior == FakeClipboardBehavior::WriteFails {
                 return Err(ClipboardFailure::Write {
@@ -146,49 +96,40 @@ mod tests {
             self.writes.push(text.to_owned());
             Ok(())
         }
-
-        fn restore_text(&mut self, previous: Option<&str>) -> std::result::Result<(), ClipboardFailure> {
-            self.restores.push(previous.map(std::borrow::ToOwned::to_owned));
-
-            if self.behavior == FakeClipboardBehavior::RestoreFails {
-                return Err(ClipboardFailure::Restore {
-                    message: "clipboard restore failed".to_owned(),
-                });
-            }
-
-            self.current = previous.map(std::borrow::ToOwned::to_owned);
-            Ok(())
-        }
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum FakePasteBehavior {
+    enum FakeInjectorBehavior {
         Success,
-        Unavailable,
-        TriggerFails,
+        Failed,
     }
 
     #[derive(Debug, Clone)]
-    struct FakePaste {
-        behavior: FakePasteBehavior,
+    struct FakeInjector {
+        behavior: FakeInjectorBehavior,
         calls: usize,
+        injected_texts: Vec<String>,
     }
 
-    impl FakePaste {
-        fn new(behavior: FakePasteBehavior) -> Self {
-            Self { behavior, calls: 0 }
+    impl FakeInjector {
+        fn new(behavior: FakeInjectorBehavior) -> Self {
+            Self {
+                behavior,
+                calls: 0,
+                injected_texts: Vec::new(),
+            }
         }
     }
 
-    impl PastePort for FakePaste {
-        fn paste_clipboard(&mut self) -> std::result::Result<(), PasteFailure> {
+    impl TextInjector for FakeInjector {
+        fn inject_text(&mut self, text: &str) -> std::result::Result<(), TextInjectionFailure> {
             self.calls += 1;
+            self.injected_texts.push(text.to_owned());
 
             match self.behavior {
-                FakePasteBehavior::Success => Ok(()),
-                FakePasteBehavior::Unavailable => Err(PasteFailure::Unavailable),
-                FakePasteBehavior::TriggerFails => Err(PasteFailure::Trigger {
-                    message: "paste trigger failed".to_owned(),
+                FakeInjectorBehavior::Success => Ok(()),
+                FakeInjectorBehavior::Failed => Err(TextInjectionFailure::Failed {
+                    message: "native injection failed".to_owned(),
                 }),
             }
         }
@@ -201,115 +142,26 @@ mod tests {
     #[test]
     fn clipboard_only_delivery_writes_without_paste() {
         let clipboard = FakeClipboard::healthy();
-        let paste = FakePaste::new(FakePasteBehavior::Success);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
+        let injector = FakeInjector::new(FakeInjectorBehavior::Success);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
 
         let outcome = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::clipboard_only())
+            .deliver(&transcript_fixture(), DeliveryMode::ClipboardOnly)
             .expect("clipboard-only delivery should succeed");
 
-        assert_eq!(outcome.method, DeliveryMethod::ClipboardOnly);
-        assert_eq!(outcome.restore_status, ClipboardRestoreStatus::NotRequested);
+        assert_eq!(outcome, DeliveryMethod::ClipboardOnly);
         assert_eq!(sink.clipboard.writes, vec!["hello output boundary".to_owned()]);
-        assert_eq!(sink.paste.calls, 0);
-    }
-
-    #[test]
-    fn paste_delivery_restores_clipboard_on_success() {
-        let clipboard = FakeClipboard::healthy();
-        let paste = FakePaste::new(FakePasteBehavior::Success);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
-
-        let outcome = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::paste(true))
-            .expect("paste delivery should succeed");
-
-        assert_eq!(outcome.method, DeliveryMethod::ClipboardPaste);
-        assert_eq!(outcome.restore_status, ClipboardRestoreStatus::Restored);
-        assert_eq!(sink.paste.calls, 1);
-        assert_eq!(sink.clipboard.restores, vec![Some("existing clipboard".to_owned())]);
-        assert_eq!(sink.clipboard.current, Some("existing clipboard".to_owned()));
-    }
-
-    #[test]
-    fn paste_unavailable_falls_back_to_clipboard() {
-        let clipboard = FakeClipboard::healthy();
-        let paste = FakePaste::new(FakePasteBehavior::Unavailable);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
-
-        let outcome = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::paste(true))
-            .expect("clipboard fallback should succeed");
-
-        assert_eq!(outcome.method, DeliveryMethod::ClipboardFallback);
-        assert_eq!(outcome.restore_status, ClipboardRestoreStatus::NotRequested);
-        assert_eq!(sink.paste.calls, 1);
-        assert_eq!(sink.clipboard.current, Some("hello output boundary".to_owned()));
-    }
-
-    #[test]
-    fn paste_trigger_failure_is_reported() {
-        let clipboard = FakeClipboard::healthy();
-        let paste = FakePaste::new(FakePasteBehavior::TriggerFails);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
-
-        let error = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::paste(false))
-            .expect_err("paste trigger failure should be surfaced");
-
-        assert_eq!(
-            error,
-            OutputError::Paste(PasteFailure::Trigger {
-                message: "paste trigger failed".to_owned(),
-            })
-        );
-    }
-
-    #[test]
-    fn restore_failure_returns_degraded_success() {
-        let clipboard = FakeClipboard::with_behavior(FakeClipboardBehavior::RestoreFails);
-        let paste = FakePaste::new(FakePasteBehavior::Success);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
-
-        let outcome = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::paste(true))
-            .expect("restore failure should still return success");
-
-        assert_eq!(outcome.method, DeliveryMethod::ClipboardPaste);
-        assert_eq!(
-            outcome.restore_status,
-            ClipboardRestoreStatus::Failed {
-                message: "failed to restore clipboard: clipboard restore failed".to_owned(),
-            }
-        );
-    }
-
-    #[test]
-    fn clipboard_read_failure_is_reported() {
-        let clipboard = FakeClipboard::with_behavior(FakeClipboardBehavior::ReadFails);
-        let paste = FakePaste::new(FakePasteBehavior::Success);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
-
-        let error = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::paste(true))
-            .expect_err("clipboard read failure should be surfaced");
-
-        assert_eq!(
-            error,
-            OutputError::Clipboard(ClipboardFailure::Read {
-                message: "clipboard read failed".to_owned(),
-            })
-        );
+        assert_eq!(sink.injector.calls, 0);
     }
 
     #[test]
     fn clipboard_write_failure_is_reported() {
         let clipboard = FakeClipboard::with_behavior(FakeClipboardBehavior::WriteFails);
-        let paste = FakePaste::new(FakePasteBehavior::Success);
-        let mut sink = ClipboardPastingSink::new(clipboard, paste);
+        let injector = FakeInjector::new(FakeInjectorBehavior::Success);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
 
         let error = sink
-            .deliver(&transcript_fixture(), DeliveryRequest::clipboard_only())
+            .deliver(&transcript_fixture(), DeliveryMode::ClipboardOnly)
             .expect_err("clipboard write failure should be surfaced");
 
         assert_eq!(
@@ -318,5 +170,40 @@ mod tests {
                 message: "clipboard write failed".to_owned(),
             })
         );
+    }
+
+    #[test]
+    fn text_injection_delivery_succeeds_without_touching_clipboard() {
+        let clipboard = FakeClipboard::healthy();
+        let injector = FakeInjector::new(FakeInjectorBehavior::Success);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
+
+        let outcome = sink
+            .deliver(&transcript_fixture(), DeliveryMode::Inject)
+            .expect("native injection should succeed");
+
+        assert_eq!(outcome, DeliveryMethod::TextInjection);
+        assert_eq!(sink.injector.calls, 1);
+        assert_eq!(sink.injector.injected_texts, vec!["hello output boundary".to_owned()]);
+        assert_eq!(sink.clipboard.writes, Vec::<String>::new());
+    }
+
+    #[test]
+    fn text_injection_failure_is_reported() {
+        let clipboard = FakeClipboard::healthy();
+        let injector = FakeInjector::new(FakeInjectorBehavior::Failed);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
+
+        let error = sink
+            .deliver(&transcript_fixture(), DeliveryMode::Inject)
+            .expect_err("native injection failure should be surfaced");
+
+        assert_eq!(
+            error,
+            OutputError::TextInjection(TextInjectionFailure::Failed {
+                message: "native injection failed".to_owned(),
+            })
+        );
+        assert_eq!(sink.clipboard.writes, Vec::<String>::new());
     }
 }

@@ -8,6 +8,6 @@ mod error;
 pub mod platforms;
 mod sink;
 
-pub use crate::delivery::{ClipboardRestoreStatus, DeliveryMethod, DeliveryMode, DeliveryOutcome, DeliveryRequest};
-pub use crate::error::{ClipboardFailure, OutputError, PasteFailure, Result};
-pub use crate::sink::{ClipboardPastingSink, ClipboardPort, OutputSink, PastePort};
+pub use crate::delivery::{DeliveryMethod, DeliveryMode};
+pub use crate::error::{ClipboardFailure, OutputError, Result, TextInjectionFailure};
+pub use crate::sink::{ClipboardPort, DirectInjectorSink, OutputSink, TextInjector};

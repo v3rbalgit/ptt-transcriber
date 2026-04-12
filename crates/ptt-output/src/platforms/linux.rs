@@ -1,11 +1,10 @@
-use std::io;
-use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use arboard::{ClearExtLinux, Clipboard, Error as ArboardError, LinuxClipboardKind, SetExtLinux};
+use arboard::{Clipboard, Error as ArboardError, LinuxClipboardKind, SetExtLinux};
+use enigo::{Enigo, Keyboard, Settings};
 
-use crate::error::{ClipboardFailure, PasteFailure};
-use crate::sink::{ClipboardPort, PastePort};
+use crate::error::{ClipboardFailure, TextInjectionFailure};
+use crate::sink::{ClipboardPort, TextInjector};
 
 /// Linux X11 clipboard adapter backed by `arboard`.
 pub struct X11ClipboardAdapter {
@@ -21,20 +20,8 @@ impl X11ClipboardAdapter {
         Ok(Self { clipboard })
     }
 
-    fn map_read_error(error: ArboardError) -> ClipboardFailure {
-        ClipboardFailure::Read {
-            message: error.to_string(),
-        }
-    }
-
     fn map_write_error(error: ArboardError) -> ClipboardFailure {
         ClipboardFailure::Write {
-            message: error.to_string(),
-        }
-    }
-
-    fn map_restore_error(error: ArboardError) -> ClipboardFailure {
-        ClipboardFailure::Restore {
             message: error.to_string(),
         }
     }
@@ -47,112 +34,115 @@ impl X11ClipboardAdapter {
             .text(text.to_owned())
             .map_err(Self::map_write_error)
     }
-
-    fn clear_selection(&mut self, selection: LinuxClipboardKind) -> Result<(), ClipboardFailure> {
-        self.clipboard
-            .clear_with()
-            .clipboard(selection)
-            .map_err(Self::map_restore_error)
-    }
 }
 
 impl ClipboardPort for X11ClipboardAdapter {
-    fn read_text(&mut self) -> std::result::Result<Option<String>, ClipboardFailure> {
-        match self.clipboard.get_text() {
-            Ok(text) => Ok(Some(text)),
-            Err(ArboardError::ContentNotAvailable) => Ok(None),
-            Err(error) => Err(Self::map_read_error(error)),
-        }
-    }
-
     fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure> {
         self.write_selection(LinuxClipboardKind::Clipboard, text)?;
         self.write_selection(LinuxClipboardKind::Primary, text)
     }
-
-    fn restore_text(&mut self, previous: Option<&str>) -> std::result::Result<(), ClipboardFailure> {
-        match previous {
-            Some(text) => {
-                self.write_selection(LinuxClipboardKind::Clipboard, text)?;
-                self.write_selection(LinuxClipboardKind::Primary, text)
-            }
-            None => {
-                self.clear_selection(LinuxClipboardKind::Clipboard)?;
-                self.clear_selection(LinuxClipboardKind::Primary)
-            }
-        }
-    }
 }
 
-trait CommandRunner {
-    fn status(&mut self, program: &str, args: &[&str]) -> io::Result<ExitStatus>;
+/// Lazily initializes the X11 clipboard so injection-first startup paths do not
+/// fail before clipboard access is actually needed.
+#[derive(Default)]
+pub struct LazyX11ClipboardAdapter {
+    clipboard: Option<X11ClipboardAdapter>,
 }
 
-#[derive(Debug, Default)]
-pub struct ProcessCommandRunner;
-
-impl CommandRunner for ProcessCommandRunner {
-    fn status(&mut self, program: &str, args: &[&str]) -> io::Result<ExitStatus> {
-        Command::new(program).args(args).status()
-    }
-}
-
-/// Linux X11 paste adapter backed by `xdotool`.
-pub struct X11PasteAdapter<R = ProcessCommandRunner> {
-    runner: R,
-}
-
-impl X11PasteAdapter<ProcessCommandRunner> {
+impl LazyX11ClipboardAdapter {
     pub fn new() -> Self {
-        Self {
-            runner: ProcessCommandRunner,
+        Self { clipboard: None }
+    }
+
+    fn clipboard_mut(&mut self) -> Result<&mut X11ClipboardAdapter, ClipboardFailure> {
+        if self.clipboard.is_none() {
+            self.clipboard = Some(X11ClipboardAdapter::new()?);
+        }
+
+        match self.clipboard.as_mut() {
+            Some(clipboard) => Ok(clipboard),
+            None => Err(ClipboardFailure::Init {
+                message: "clipboard adapter failed to initialize".to_owned(),
+            }),
         }
     }
 }
 
-impl Default for X11PasteAdapter<ProcessCommandRunner> {
-    fn default() -> Self {
-        Self::new()
+impl ClipboardPort for LazyX11ClipboardAdapter {
+    fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure> {
+        self.clipboard_mut()?.write_text(text)
+    }
+}
+
+trait EnigoKeyboardDelegate {
+    fn inject_text(&mut self, text: &str) -> Result<(), String>;
+}
+
+struct X11EnigoKeyboard {
+    enigo: Enigo,
+}
+
+impl X11EnigoKeyboard {
+    fn new() -> Result<Self, TextInjectionFailure> {
+        let enigo = Enigo::new(&Settings::default()).map_err(|error| TextInjectionFailure::Unavailable {
+            message: error.to_string(),
+        })?;
+
+        Ok(Self { enigo })
+    }
+}
+
+impl EnigoKeyboardDelegate for X11EnigoKeyboard {
+    fn inject_text(&mut self, text: &str) -> Result<(), String> {
+        self.enigo.text(text).map_err(|error| error.to_string())
+    }
+}
+
+/// Linux X11 native text injector backed by enigo.
+pub struct EnigoTextInjector {
+    keyboard: Box<dyn EnigoKeyboardDelegate + Send>,
+}
+
+impl EnigoTextInjector {
+    pub fn new() -> Result<Self, TextInjectionFailure> {
+        Ok(Self {
+            keyboard: Box::new(X11EnigoKeyboard::new()?),
+        })
     }
 }
 
 #[cfg(test)]
-impl<R> X11PasteAdapter<R> {
-    fn with_runner(runner: R) -> Self {
-        Self { runner }
+impl EnigoTextInjector {
+    fn with_keyboard<K>(keyboard: K) -> Self
+    where
+        K: EnigoKeyboardDelegate + Send + 'static,
+    {
+        Self {
+            keyboard: Box::new(keyboard),
+        }
     }
 }
 
-impl<R> PastePort for X11PasteAdapter<R>
-where
-    R: CommandRunner,
-{
-    fn paste_clipboard(&mut self) -> std::result::Result<(), PasteFailure> {
-        match self.runner.status("xdotool", &["key", "--clearmodifiers", "shift+Insert"]) {
-            Ok(status) if status.success() => Ok(()),
-            Ok(status) => Err(PasteFailure::Trigger {
-                message: format!("xdotool exited with status {status}"),
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(PasteFailure::Unavailable),
-            Err(error) => Err(PasteFailure::Trigger {
-                message: error.to_string(),
-            }),
-        }
+impl TextInjector for EnigoTextInjector {
+    fn inject_text(&mut self, text: &str) -> std::result::Result<(), TextInjectionFailure> {
+        self.keyboard
+            .inject_text(text)
+            .map_err(|message| TextInjectionFailure::Failed { message })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
 
     #[test]
-    fn content_not_available_maps_to_none() {
-        let result: std::result::Result<Option<String>, ClipboardFailure> = match ArboardError::ContentNotAvailable {
-            ArboardError::ContentNotAvailable => Ok(None),
-            error => Err(X11ClipboardAdapter::map_read_error(error)),
-        };
+    fn lazy_clipboard_starts_uninitialized() {
+        let adapter = LazyX11ClipboardAdapter::new();
 
-        assert_eq!(result, Ok(None));
+        assert!(adapter.clipboard.is_none());
     }
 
     #[test]
@@ -169,81 +159,73 @@ mod tests {
         );
     }
 
-    #[derive(Debug)]
-    enum FakeRunResult {
-        Ok(ExitStatus),
-        Err(io::ErrorKind, &'static str),
+    struct FakeEnigoKeyboard {
+        result: Result<(), String>,
+        state: Arc<Mutex<FakeEnigoState>>,
     }
 
-    struct FakeRunner {
-        result: FakeRunResult,
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct FakeEnigoState {
         calls: usize,
+        injected_texts: Vec<String>,
     }
 
-    impl FakeRunner {
-        fn ok(status: ExitStatus) -> Self {
+    impl FakeEnigoKeyboard {
+        fn success(state: Arc<Mutex<FakeEnigoState>>) -> Self {
+            Self { result: Ok(()), state }
+        }
+
+        fn failure(state: Arc<Mutex<FakeEnigoState>>, message: &str) -> Self {
             Self {
-                result: FakeRunResult::Ok(status),
-                calls: 0,
-            }
-        }
-
-        fn err(kind: io::ErrorKind, message: &'static str) -> Self {
-            Self {
-                result: FakeRunResult::Err(kind, message),
-                calls: 0,
+                result: Err(message.to_owned()),
+                state,
             }
         }
     }
 
-    impl CommandRunner for FakeRunner {
-        fn status(&mut self, _program: &str, _args: &[&str]) -> io::Result<ExitStatus> {
-            self.calls += 1;
-            match &self.result {
-                FakeRunResult::Ok(status) => Ok(*status),
-                FakeRunResult::Err(kind, message) => Err(io::Error::new(*kind, *message)),
-            }
+    impl EnigoKeyboardDelegate for FakeEnigoKeyboard {
+        fn inject_text(&mut self, text: &str) -> Result<(), String> {
+            let mut state = self.state.lock().expect("fake enigo state should not be poisoned");
+            state.calls += 1;
+            state.injected_texts.push(text.to_owned());
+            self.result.clone()
         }
     }
 
     #[test]
-    fn paste_adapter_reports_unavailable_when_xdotool_is_missing() {
-        let mut adapter = X11PasteAdapter::with_runner(FakeRunner::err(io::ErrorKind::NotFound, "xdotool missing"));
+    fn enigo_injector_delegates_text_injection() {
+        let state = Arc::new(Mutex::new(FakeEnigoState::default()));
+        let keyboard = FakeEnigoKeyboard::success(Arc::clone(&state));
+        let mut injector = EnigoTextInjector::with_keyboard(keyboard);
 
-        assert_eq!(adapter.paste_clipboard(), Err(PasteFailure::Unavailable));
-    }
-
-    #[test]
-    fn paste_adapter_reports_trigger_failure_for_nonzero_exit() {
-        let status = std::process::Command::new("bash")
-            .args(["-c", "exit 1"])
-            .status()
-            .expect("test should create exit status");
-        let mut adapter = X11PasteAdapter::with_runner(FakeRunner::ok(status));
-
-        assert!(matches!(adapter.paste_clipboard(), Err(PasteFailure::Trigger { .. })));
-    }
-
-    #[test]
-    fn paste_adapter_reports_trigger_failure_for_io_errors() {
-        let mut adapter = X11PasteAdapter::with_runner(FakeRunner::err(io::ErrorKind::Other, "xdotool failed"));
-
+        assert_eq!(injector.inject_text("hello enigo"), Ok(()));
         assert_eq!(
-            adapter.paste_clipboard(),
-            Err(PasteFailure::Trigger {
-                message: "xdotool failed".to_owned(),
-            })
+            *state.lock().expect("fake enigo state should not be poisoned"),
+            FakeEnigoState {
+                calls: 1,
+                injected_texts: vec!["hello enigo".to_owned()],
+            }
         );
     }
 
     #[test]
-    fn paste_adapter_succeeds_on_zero_exit() {
-        let status = std::process::Command::new("bash")
-            .args(["-c", "exit 0"])
-            .status()
-            .expect("test should create exit status");
-        let mut adapter = X11PasteAdapter::with_runner(FakeRunner::ok(status));
+    fn enigo_injector_maps_delegate_failures() {
+        let state = Arc::new(Mutex::new(FakeEnigoState::default()));
+        let keyboard = FakeEnigoKeyboard::failure(Arc::clone(&state), "x11 connection lost");
+        let mut injector = EnigoTextInjector::with_keyboard(keyboard);
 
-        assert_eq!(adapter.paste_clipboard(), Ok(()));
+        assert_eq!(
+            injector.inject_text("hello enigo"),
+            Err(TextInjectionFailure::Failed {
+                message: "x11 connection lost".to_owned(),
+            })
+        );
+        assert_eq!(
+            *state.lock().expect("fake enigo state should not be poisoned"),
+            FakeEnigoState {
+                calls: 1,
+                injected_texts: vec!["hello enigo".to_owned()],
+            }
+        );
     }
 }

@@ -8,21 +8,17 @@ pub type Result<T> = std::result::Result<T, OutputError>;
 pub enum ClipboardFailure {
     #[error("clipboard is unavailable: {message}")]
     Init { message: String },
-    #[error("failed to read clipboard: {message}")]
-    Read { message: String },
     #[error("failed to write clipboard text: {message}")]
     Write { message: String },
-    #[error("failed to restore clipboard: {message}")]
-    Restore { message: String },
 }
 
-/// Paste-trigger failures.
+/// Native text-injection failures.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum PasteFailure {
-    #[error("paste delivery is unavailable on this adapter")]
-    Unavailable,
-    #[error("failed to trigger paste delivery: {message}")]
-    Trigger { message: String },
+pub enum TextInjectionFailure {
+    #[error("text injection is unavailable on this adapter: {message}")]
+    Unavailable { message: String },
+    #[error("failed to inject text: {message}")]
+    Failed { message: String },
 }
 
 /// Errors surfaced by the output boundary.
@@ -31,5 +27,5 @@ pub enum OutputError {
     #[error(transparent)]
     Clipboard(#[from] ClipboardFailure),
     #[error(transparent)]
-    Paste(#[from] PasteFailure),
+    TextInjection(#[from] TextInjectionFailure),
 }
