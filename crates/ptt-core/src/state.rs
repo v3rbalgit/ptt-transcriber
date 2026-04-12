@@ -1,8 +1,8 @@
-/// Minimal daemon state for the first implementation slice.
+/// Minimal daemon state for the push-to-talk core loop.
 ///
-/// Only the hold-to-record loop is modeled here. More detailed states like
-/// transcription and delivery can be introduced later without changing the
-/// contract for the basic press/release behavior.
+/// The app's richer runtime phases (transcription, delivery, shutdown) live in
+/// the outer orchestration layer; this crate intentionally models only the
+/// press/release state that must stay pure and deterministic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PttState {
     #[default]

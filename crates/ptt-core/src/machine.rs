@@ -1,6 +1,6 @@
 use crate::state::PttState;
 
-/// Domain events emitted by future hotkey adapters.
+/// Domain events emitted by the app's hotkey adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PttEvent {
     HotkeyPressed,
@@ -24,8 +24,8 @@ pub struct Transition {
 
 /// Applies a single event to the current state.
 ///
-/// Keeping this function pure makes the first slice easy to test and ensures
-/// later adapter work cannot hide bugs in the core press/release logic.
+/// Keeping this function pure ensures adapter work cannot hide bugs in the core
+/// press/release logic.
 pub fn transition(state: PttState, event: PttEvent) -> Transition {
     match (state, event) {
         (PttState::Idle, PttEvent::HotkeyPressed) => Transition {
