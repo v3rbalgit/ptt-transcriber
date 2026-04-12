@@ -2,7 +2,7 @@
 
 `ptt-transcriber` is a Linux-first push-to-talk transcription daemon, built in Rust.
 
-Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The daemon core is complete; the next phase wraps it in a Tauri 2.x tray-first shell.
+Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The daemon core now runs inside a minimal Tauri 2.x tray-first shell on Linux X11.
 
 ## What exists now
 
@@ -14,11 +14,10 @@ The workspace contains five library crates and one application binary:
 - **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting
 - **ptt-output** -- `OutputSink` trait, delivery request/outcome model, platform adapters (enigo injection + arboard clipboard)
 
-The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, structured logging, and daemon loop. On Linux X11, the binary runs the full capture -> transcribe -> inject loop as a long-lived daemon. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
+The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, structured logging, long-lived daemon loop, and a minimal Tauri tray shell. On Linux X11, the binary runs the full capture -> transcribe -> inject loop as a long-lived tray application with single-instance protection and status reporting. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
 
 ## What does not exist yet
 
-- **Tauri 2.x shell** -- the next phase; adds a tray-first desktop shell around the daemon core
 - **Settings window** -- accessible from the tray menu
 - **Visual recording indicator** -- beyond the tray icon
 - **Audio cues** -- optional start/stop sounds
@@ -63,12 +62,11 @@ Linux GPU build overrides baked into the recipes:
 
 The daemon core is complete. The locked sequence is:
 
-1. Tauri 2.x bootstrap (replace bare binary with tray-first Tauri app)
-2. Tray/menu state bridge (menu actions produce orchestrator events)
-3. Settings window (config editing from the tray menu)
-4. Status indicator and recording overlay
-5. Optional audio cues
-6. Platform parity validation (macOS, Windows smoke testing)
-7. Packaging and release hardening
+1. Tray/menu state bridge (menu actions produce orchestrator events)
+2. Settings window (config editing from the tray menu)
+3. Status indicator and recording overlay
+4. Optional audio cues
+5. Platform parity validation (macOS, Windows smoke testing)
+6. Packaging and release hardening
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for the full breakdown.

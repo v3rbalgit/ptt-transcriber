@@ -17,9 +17,9 @@ The product should feel like a background utility: hold a shortcut, speak, relea
 
 ## Current state of the flow
 
-All six steps work on Linux X11. The daemon starts, registers a global hotkey via `global-hotkey`, drives the push-to-talk state machine, records audio with CPAL, transcribes with `whisper-rs`, and delivers text via enigo (native injection) or arboard (clipboard-only mode). The full pipeline is tested with fakes around every adapter seam and runs end-to-end in the binary.
+All six steps work on Linux X11. The daemon starts, registers a global hotkey via `global-hotkey`, drives the push-to-talk state machine, records audio with CPAL, transcribes with `whisper-rs`, and delivers text via enigo (native injection) or arboard (clipboard-only mode). The binary now runs inside a minimal Tauri tray shell and the full pipeline works end-to-end in manual Linux testing.
 
-The daemon loop stays alive across multiple sessions, recovers from per-cycle failures, and shuts down cleanly on SIGINT/SIGTERM. Structured logging (`tracing`) reports startup configuration, execution path, and per-cycle outcomes. The next UX phase adds a tray-first desktop shell so the daemon has a visible control surface.
+The daemon loop stays alive across multiple sessions, recovers from per-cycle failures, and shuts down cleanly on SIGINT/SIGTERM. Structured logging (`tracing`) reports startup configuration, execution path, and per-cycle outcomes. The current shell is intentionally minimal: tray icon, status label, quit action, and single-instance handling.
 
 macOS and Windows have hotkey adapters, output adapters, and runtime builders in code, but they have not been smoke-tested on real hardware yet. They compile and pass unit tests, not end-to-end validation.
 
@@ -47,7 +47,7 @@ macOS and Windows have hotkey adapters, output adapters, and runtime builders in
 - Clipboard fallback when text injection fails
 - Configuration and control surfaces that are simple and inspectable
 - Clear error reporting for microphone, permission, hotkey, and insertion failures
-- System tray as the primary control surface once the desktop shell lands
+- System tray as the primary control surface
 
 ## Product principles
 
@@ -80,7 +80,7 @@ The daemon is ready for daily use when:
 - The daemon loop stays alive across multiple sessions and recovers from failures. ✅
 - Text injection works natively (enigo) with clipboard fallback. ✅
 - Structured logging makes failures diagnosable. ✅
-- The tray icon reflects daemon state and provides basic control.
+- The tray icon reflects daemon startup state and provides basic control. ✅ (Linux X11, minimal Tauri shell)
 
 The daemon is ready for broader distribution when:
 
