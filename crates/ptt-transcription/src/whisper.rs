@@ -85,20 +85,19 @@ impl WhisperTranscriber {
     pub fn new(model_path: impl AsRef<Path>, preference: AccelerationPreference) -> Result<Self> {
         let model_path = model_path.as_ref();
         if !model_path.is_file() {
-            return Err(TranscriptionError::ModelNotFound {
-                path: model_path.display().to_string(),
-            });
+            return Err(TranscriptionError::model_not_found(model_path.display().to_string()));
         }
 
-        let model_path = model_path.to_str().ok_or_else(|| TranscriptionError::ModelInitFailed {
-            message: format!("model path contains non-UTF-8 data: {}", model_path.display()),
+        let model_path = model_path.to_str().ok_or_else(|| {
+            TranscriptionError::model_init_failed(format!(
+                "model path contains non-UTF-8 data: {}",
+                model_path.display()
+            ))
         })?;
 
         let capability_report = capability_report(preference);
         let context = WhisperContext::new_with_params(model_path, Self::context_parameters(&capability_report))
-            .map_err(|error| TranscriptionError::ModelInitFailed {
-                message: error.to_string(),
-            })?;
+            .map_err(TranscriptionError::model_init_failed)?;
 
         Ok(Self {
             context,
@@ -137,9 +136,7 @@ impl WhisperTranscriber {
     /// inference request. This validates that a state can be created and moves
     /// one-time setup off the first user-triggered transcription path.
     pub fn warmup(&mut self) -> Result<()> {
-        self.context.create_state().map_err(|error| TranscriptionError::WarmupFailed {
-            message: error.to_string(),
-        })?;
+        self.context.create_state().map_err(TranscriptionError::warmup_failed)?;
 
         self.warmed_up = true;
         Ok(())
@@ -158,40 +155,27 @@ impl WhisperTranscriber {
 impl Transcriber for WhisperTranscriber {
     fn transcribe(&mut self, audio: &NormalizedAudio) -> Result<Transcript> {
         if audio.samples().is_empty() {
-            return Err(TranscriptionError::InvalidAudio {
-                message: "audio buffer is empty".to_owned(),
-            });
+            return Err(TranscriptionError::invalid_audio("audio buffer is empty"));
         }
 
-        let mut state = self
-            .context
-            .create_state()
-            .map_err(|error| TranscriptionError::BackendFailure {
-                message: error.to_string(),
-            })?;
+        let mut state = self.context.create_state().map_err(TranscriptionError::backend_failure)?;
 
         state
             .full(Self::default_params(), audio.samples())
             .map_err(|error| match error {
-                whisper_rs::WhisperError::NoSamples => TranscriptionError::InvalidAudio {
-                    message: "audio buffer is empty".to_owned(),
-                },
-                other => TranscriptionError::BackendFailure {
-                    message: other.to_string(),
-                },
+                whisper_rs::WhisperError::NoSamples => TranscriptionError::invalid_audio("audio buffer is empty"),
+                other => TranscriptionError::backend_failure(other),
             })?;
 
         let segment_count = state.full_n_segments();
 
         let mut transcript = String::new();
         for index in 0..segment_count {
-            let segment = state.get_segment(index).ok_or_else(|| TranscriptionError::BackendFailure {
-                message: format!("segment index {index} was out of bounds"),
+            let segment = state.get_segment(index).ok_or_else(|| {
+                TranscriptionError::backend_failure(format!("segment index {index} was out of bounds"))
             })?;
 
-            let segment = segment.to_str_lossy().map_err(|error| TranscriptionError::BackendFailure {
-                message: error.to_string(),
-            })?;
+            let segment = segment.to_str_lossy().map_err(TranscriptionError::backend_failure)?;
 
             if !transcript.is_empty() {
                 transcript.push(' ');

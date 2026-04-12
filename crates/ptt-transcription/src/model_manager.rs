@@ -9,7 +9,6 @@ use tokio::io::AsyncWriteExt;
 
 use crate::error::{Result, TranscriptionError};
 
-#[cfg(feature = "whisper-backend")]
 use crate::WhisperTranscriber;
 
 const WHISPER_CPP_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
@@ -71,8 +70,12 @@ impl WhisperModelManager {
         self.model_path.with_file_name(format!("{file_name}.part"))
     }
 
-    pub fn download_url(&self) -> String {
-        self.download_url.clone()
+    pub fn download_url(&self) -> &str {
+        &self.download_url
+    }
+
+    fn download_error(&self, error: impl ToString) -> TranscriptionError {
+        TranscriptionError::model_download_failed(self.download_url(), error)
     }
 
     /// Lightweight readiness check: file existence + SHA-1 checksum.
@@ -84,7 +87,7 @@ impl WhisperModelManager {
         if !self.model_path.is_file() {
             return ModelReadiness::Missing {
                 path: self.model_path.clone(),
-                download_url: self.download_url(),
+                download_url: self.download_url().to_owned(),
             };
         }
 
@@ -103,7 +106,6 @@ impl WhisperModelManager {
         }
     }
 
-    #[cfg(feature = "whisper-backend")]
     /// Capability report for the current build and runtime preference.
     pub fn capability_report(&self, preference: AccelerationPreference) -> crate::BackendCapabilityReport {
         match WhisperTranscriber::new(&self.model_path, preference) {
@@ -152,16 +154,10 @@ impl WhisperModelManager {
         if let Some(parent) = self.model_path.parent() {
             tokio::fs::File::open(parent)
                 .await
-                .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                })?
+                .map_err(|error| self.download_error(error))?
                 .sync_all()
                 .await
-                .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                })?;
+                .map_err(|error| self.download_error(error))?;
         }
 
         Ok(())
@@ -178,10 +174,7 @@ impl WhisperModelManager {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
-                return Err(TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                });
+                return Err(self.download_error(error));
             }
         }
 
@@ -192,10 +185,7 @@ impl WhisperModelManager {
         if let Some(parent) = self.model_path.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
-                .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                })?;
+                .map_err(|error| self.download_error(error))?;
         }
 
         self.cleanup_partial_download().await?;
@@ -203,12 +193,9 @@ impl WhisperModelManager {
         match self.probe() {
             ModelReadiness::Ready { .. } => return Ok(self.model_path.clone()),
             ModelReadiness::Corrupted { .. } => {
-                tokio::fs::remove_file(&self.model_path).await.map_err(|error| {
-                    TranscriptionError::ModelDownloadFailed {
-                        url: self.download_url(),
-                        message: error.to_string(),
-                    }
-                })?;
+                tokio::fs::remove_file(&self.model_path)
+                    .await
+                    .map_err(|error| self.download_error(error))?;
             }
             ModelReadiness::Missing { .. } => {}
         }
@@ -218,24 +205,15 @@ impl WhisperModelManager {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(300))
             .build()
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
+            .map_err(|error| self.download_error(error))?;
 
         let response = client
             .get(self.download_url())
             .send()
             .await
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?
+            .map_err(|error| self.download_error(error))?
             .error_for_status()
-            .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
+            .map_err(|error| self.download_error(error))?;
 
         if let Some(content_length) = response.content_length()
             && content_length > self.max_download_bytes
@@ -248,22 +226,15 @@ impl WhisperModelManager {
             });
         }
 
-        let mut file =
-            tokio::fs::File::create(&partial_path)
-                .await
-                .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                })?;
+        let mut file = tokio::fs::File::create(&partial_path)
+            .await
+            .map_err(|error| self.download_error(error))?;
 
         let mut stream = response.bytes_stream();
         let mut hasher = Sha1::new();
         let mut bytes_downloaded = 0_u64;
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            })?;
+            let chunk = chunk.map_err(|error| self.download_error(error))?;
 
             bytes_downloaded = bytes_downloaded.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
             if bytes_downloaded > self.max_download_bytes {
@@ -275,12 +246,7 @@ impl WhisperModelManager {
             Self::report_progress(bytes_downloaded, self.max_download_bytes);
             hasher.update(&chunk);
 
-            file.write_all(&chunk)
-                .await
-                .map_err(|error| TranscriptionError::ModelDownloadFailed {
-                    url: self.download_url(),
-                    message: error.to_string(),
-                })?;
+            file.write_all(&chunk).await.map_err(|error| self.download_error(error))?;
         }
 
         let actual_sha1 = Self::sha1_hex(&hasher.finalize());
@@ -291,22 +257,13 @@ impl WhisperModelManager {
             });
         }
 
-        file.flush().await.map_err(|error| TranscriptionError::ModelDownloadFailed {
-            url: self.download_url(),
-            message: error.to_string(),
-        })?;
-        file.sync_all().await.map_err(|error| TranscriptionError::ModelDownloadFailed {
-            url: self.download_url(),
-            message: error.to_string(),
-        })?;
+        file.flush().await.map_err(|error| self.download_error(error))?;
+        file.sync_all().await.map_err(|error| self.download_error(error))?;
         drop(file);
 
-        tokio::fs::rename(&partial_path, &self.model_path).await.map_err(|error| {
-            TranscriptionError::ModelDownloadFailed {
-                url: self.download_url(),
-                message: error.to_string(),
-            }
-        })?;
+        tokio::fs::rename(&partial_path, &self.model_path)
+            .await
+            .map_err(|error| self.download_error(error))?;
         self.sync_parent_directory().await?;
 
         Ok(self.model_path.clone())
@@ -318,7 +275,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use ptt_config::{TranscriptionBackend, TranscriptionConfig};
+    use ptt_config::TranscriptionConfig;
 
     use super::*;
 
@@ -333,7 +290,6 @@ mod tests {
 
     fn manager_fixture(model: &str) -> WhisperModelManager {
         let config = TranscriptionConfig {
-            backend: TranscriptionBackend::Local,
             model: model.to_owned(),
             model_directory: unique_models_dir(),
             gpu: ptt_config::GpuConfig::default(),
@@ -420,7 +376,6 @@ mod tests {
         });
 
         let config = TranscriptionConfig {
-            backend: TranscriptionBackend::Local,
             model: "ggml-base.en-q5_0.bin".to_owned(),
             model_directory: manager.model_path().parent().unwrap().to_owned(),
             gpu: ptt_config::GpuConfig::default(),

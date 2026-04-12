@@ -73,7 +73,8 @@ mod tests {
 
     fn normalized_audio_fixture() -> NormalizedAudio {
         let format = AudioFormat::new(16_000, 1).expect("fixture format should be valid");
-        let captured = CapturedAudio::new(format, vec![0.0, 0.25, -0.25, 0.5]);
+        let captured =
+            CapturedAudio::try_new(format, vec![0.0, 0.25, -0.25, 0.5]).expect("audio fixture should be valid");
 
         normalize(captured).expect("fixture audio should normalize")
     }

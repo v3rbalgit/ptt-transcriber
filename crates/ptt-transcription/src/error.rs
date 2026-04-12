@@ -33,3 +33,40 @@ pub enum TranscriptionError {
     #[error("transcription backend failed: {message}")]
     BackendFailure { message: String },
 }
+
+impl TranscriptionError {
+    pub(crate) fn model_not_found(path: impl Into<String>) -> Self {
+        Self::ModelNotFound { path: path.into() }
+    }
+
+    pub(crate) fn model_download_failed(url: impl Into<String>, error: impl ToString) -> Self {
+        Self::ModelDownloadFailed {
+            url: url.into(),
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn model_init_failed(error: impl ToString) -> Self {
+        Self::ModelInitFailed {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn warmup_failed(error: impl ToString) -> Self {
+        Self::WarmupFailed {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn backend_failure(error: impl ToString) -> Self {
+        Self::BackendFailure {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn invalid_audio(message: impl Into<String>) -> Self {
+        Self::InvalidAudio {
+            message: message.into(),
+        }
+    }
+}
