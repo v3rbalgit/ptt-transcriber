@@ -6,6 +6,7 @@ use crate::defaults::{
     default_model, default_model_directory, default_shortcut, supported_model_max_bytes, supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
+use crate::logging::LoggingConfig;
 
 /// Top-level application configuration.
 ///
@@ -23,6 +24,8 @@ pub struct AppConfig {
     pub transcription: TranscriptionConfig,
     /// Output delivery behavior after transcription completes.
     pub output: OutputConfig,
+    /// Logging configuration for runtime output.
+    pub logging: LoggingConfig,
 }
 
 impl AppConfig {
@@ -168,6 +171,7 @@ pub struct OutputConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logging::{LogLevel, LoggingMode};
 
     #[test]
     fn default_config_matches_expected_bootstrap_values() {
@@ -179,6 +183,8 @@ mod tests {
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Inject);
+        assert_eq!(config.logging.mode, LoggingMode::Console);
+        assert_eq!(config.logging.level, LogLevel::Info);
     }
 
     #[test]
@@ -280,5 +286,61 @@ mod tests {
         .expect("gpu preference override should deserialize");
 
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
+    }
+
+    #[test]
+    fn default_config_includes_logging_console_info() {
+        let config = AppConfig::default();
+
+        assert_eq!(config.logging.mode, LoggingMode::Console);
+        assert_eq!(config.logging.level, LogLevel::Info);
+        assert_eq!(config.logging.file_path, None);
+    }
+
+    #[test]
+    fn config_deserializes_logging_dual_mode() {
+        let config: AppConfig = toml::from_str(
+            r#"
+                [logging]
+                mode = "dual"
+                level = "debug"
+            "#,
+        )
+        .expect("logging dual mode should deserialize");
+
+        assert_eq!(config.logging.mode, LoggingMode::Dual);
+        assert_eq!(config.logging.level, LogLevel::Debug);
+        assert_eq!(config.logging.file_path, None);
+    }
+
+    #[test]
+    fn config_deserializes_logging_off_mode() {
+        let config: AppConfig = toml::from_str(
+            r#"
+                [logging]
+                mode = "off"
+            "#,
+        )
+        .expect("logging off mode should deserialize");
+
+        assert_eq!(config.logging.mode, LoggingMode::Off);
+        assert_eq!(config.logging.level, LogLevel::Info);
+    }
+
+    #[test]
+    fn config_deserializes_logging_with_custom_file_path() {
+        let config: AppConfig = toml::from_str(
+            r#"
+                [logging]
+                mode = "dual"
+                level = "warn"
+                file_path = "/var/log/ptt.log"
+            "#,
+        )
+        .expect("logging with custom path should deserialize");
+
+        assert_eq!(config.logging.mode, LoggingMode::Dual);
+        assert_eq!(config.logging.level, LogLevel::Warn);
+        assert_eq!(config.logging.file_path, Some(PathBuf::from("/var/log/ptt.log")));
     }
 }

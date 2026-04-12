@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::config::AppConfig;
+use crate::defaults::default_config_path;
 use crate::error::ConfigLoadError;
 
 /// Loads configuration from TOML text, applies serde defaults, and validates
@@ -25,6 +26,25 @@ pub fn load_from_path(path: impl AsRef<Path>) -> Result<AppConfig, ConfigLoadErr
     load_from_str(&contents)
 }
 
+/// Tries to load configuration from the platform default path.
+///
+/// Returns `AppConfig::default()` when the config file does not exist yet so
+/// new installs work out of the box.  Parse and validation errors are
+/// propagated unchanged — a file that exists but is broken should be reported
+/// loudly, not silently replaced with defaults.
+pub fn load_or_default() -> Result<AppConfig, ConfigLoadError> {
+    let path = default_config_path();
+
+    match load_from_path(&path) {
+        Ok(config) => Ok(config),
+        Err(ConfigLoadError::Read { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            // Missing config is expected on first run.
+            Ok(AppConfig::default())
+        }
+        Err(other) => Err(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -34,6 +54,7 @@ mod tests {
     use super::*;
     use crate::config::{AccelerationPreference, OutputMode};
     use crate::error::ConfigValidationError;
+    use crate::{LogLevel, LoggingMode};
 
     #[test]
     fn empty_toml_uses_defaults() {
@@ -43,6 +64,8 @@ mod tests {
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert_eq!(config.output.mode, OutputMode::Inject);
+        assert_eq!(config.logging.mode, LoggingMode::Console);
+        assert_eq!(config.logging.level, LogLevel::Info);
     }
 
     #[test]
@@ -63,6 +86,10 @@ mod tests {
 
                 [output]
                 mode = "clipboard_only"
+
+                [logging]
+                mode = "dual"
+                level = "warn"
             "#,
         )
         .expect("valid config should load");
@@ -72,6 +99,8 @@ mod tests {
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
+        assert_eq!(config.logging.mode, LoggingMode::Dual);
+        assert_eq!(config.logging.level, LogLevel::Warn);
     }
 
     #[test]
