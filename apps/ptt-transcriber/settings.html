@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ptt-transcriber Settings</title>
+  <style>
+    :root {
+      --bg: #161616;
+      --panel: #1a1a1a;
+      --panel-2: #0f172a;
+      --fg: #eeeeee;
+      --muted: #9ca3af;
+      --border: #343b46;
+      --accent: #3b82f6;
+      --accent-strong: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.12);
+      --success: #22c55e;
+      --error: #ef4444;
+      --radius: 10px;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-family);
+      height: 100vh;
+      overflow: hidden;
+      padding: 18px;
+      color-scheme: dark;
+    }
+
+    .shell {
+      height: 100%;
+      display: grid;
+      grid-template-rows: auto auto auto 1fr auto;
+      gap: var(--space-md);
+    }
+
+    h1 {
+      font-size: 1.35rem;
+      margin-bottom: var(--space-sm);
+    }
+
+    .lede {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: var(--space-lg);
+    }
+
+    form {
+      display: grid;
+      gap: var(--space-md);
+      align-content: start;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+
+    input,
+    select {
+      width: 100%;
+      background: var(--panel-2);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+    }
+
+    select {
+      appearance: none;
+    }
+
+    select option {
+      background: var(--panel-2);
+      color: var(--fg);
+    }
+
+    .shortcut-capture {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.2s, background 0.2s, transform 0.12s ease;
+      min-height: 48px;
+    }
+
+    .shortcut-capture:hover {
+      border-color: var(--accent);
+      background: #142033;
+    }
+
+    .shortcut-capture.listening {
+      border-color: var(--accent);
+      outline: 2px solid rgba(59, 130, 246, 0.45);
+      background: #1e293b;
+      transform: translateY(-1px);
+    }
+
+    .shortcut-value {
+      flex: 1;
+      font-family: monospace;
+      color: var(--accent);
+      font-size: 0.95rem;
+      text-align: left;
+    }
+
+    .shortcut-instruction {
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .actions {
+      display: flex;
+      gap: var(--space-sm);
+      margin-top: 4px;
+    }
+
+    button {
+      appearance: none;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font: inherit;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: white;
+      font-weight: 600;
+    }
+
+    button.primary:hover {
+      background: var(--accent-strong);
+    }
+
+    button.secondary {
+      background: #262626;
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    button.secondary:hover {
+      background: #2f2f2f;
+    }
+
+    .banner {
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      display: none;
+      line-height: 1.45;
+    }
+
+    .banner.show {
+      display: block;
+    }
+
+    .banner.success {
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      color: #bbf7d0;
+    }
+
+    .banner.error {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fecaca;
+    }
+
+    .footer-note {
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.5;
+    }
+
+    .window-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .window-actions button {
+      padding-inline: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <h1>Settings</h1>
+    <p class="lede">Edit the core runtime settings. Changes are saved to the config file and apply after restart.</p>
+
+    <div id="message" class="banner" role="status" aria-live="polite"></div>
+
+    <form id="settings-form">
+      <div class="field">
+        <label>Global Hotkey</label>
+        <div id="hotkey-capture" class="shortcut-capture" tabindex="0">
+          <span id="hotkey-value" class="shortcut-value">Loading...</span>
+          <span id="hotkey-instruction" class="shortcut-instruction">Click to capture</span>
+        </div>
+        <p class="hint">Click the control above, then press the combination you want to register. Press <code>Esc</code> to cancel capture.</p>
+        <input type="hidden" id="hotkey" name="hotkey">
+      </div>
+
+      <div class="field">
+        <label for="output-mode">Output Mode</label>
+        <select id="output-mode" name="output-mode">
+          <option value="inject">Inject text into the active app</option>
+          <option value="clipboard_only">Copy text to the clipboard only</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="gpu-preference">GPU Preference</label>
+        <select id="gpu-preference" name="gpu-preference">
+          <option value="auto">Auto</option>
+          <option value="cpu_only">CPU only</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="logging-mode">Logging Mode</label>
+        <select id="logging-mode" name="logging-mode">
+          <option value="console">Console</option>
+          <option value="dual">Console + file</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="primary">Save Settings</button>
+        <button type="button" id="reload" class="secondary">Reload Values</button>
+      </div>
+    </form>
+
+    <p class="footer-note">Need more control? Use the tray menu to open the config folder and edit the TOML file directly.</p>
+
+    <div class="window-actions">
+      <button type="button" class="secondary" id="close-window">Close</button>
+    </div>
+  </div>
+
+  <script src="settings.js"></script>
+</body>
+</html>

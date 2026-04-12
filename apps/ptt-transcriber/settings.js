@@ -1,0 +1,157 @@
+const invoke = window.__TAURI__?.core?.invoke;
+
+const form = document.getElementById('settings-form');
+const message = document.getElementById('message');
+const reloadButton = document.getElementById('reload');
+
+const hotkeyInput = document.getElementById('hotkey');
+const hotkeyCapture = document.getElementById('hotkey-capture');
+const hotkeyValue = document.getElementById('hotkey-value');
+const hotkeyInstruction = document.getElementById('hotkey-instruction');
+
+const outputModeSelect = document.getElementById('output-mode');
+const gpuPreferenceSelect = document.getElementById('gpu-preference');
+const loggingModeSelect = document.getElementById('logging-mode');
+
+let isListening = false;
+
+function formatKey(e) {
+  const keys = [];
+  if (e.ctrlKey) keys.push('Ctrl');
+  if (e.metaKey) keys.push('Super');
+  if (e.altKey) keys.push('Alt');
+  if (e.shiftKey) keys.push('Shift');
+
+  const key = e.key;
+  if (!['Control', 'Shift', 'Alt', 'Meta', 'Super', 'ContextMenu'].includes(key)) {
+    if (e.code === 'Space' || key === ' ') {
+      keys.push('Space');
+    } else if (key === 'Escape') {
+      return '';
+    } else if (key.length === 1) {
+      keys.push(key.toUpperCase());
+    } else if (key.startsWith('Arrow')) {
+      keys.push(key.replace('Arrow', ''));
+    } else if (key === 'Enter') {
+      keys.push('Return');
+    } else {
+      keys.push(key);
+    }
+  } else {
+    return '';
+  }
+
+  return keys.join('+');
+}
+
+function syncCaptureLabel() {
+  hotkeyValue.textContent = hotkeyInput.value || 'Click to capture';
+}
+
+function handleHotkeyInput(e) {
+  if (!isListening) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    stopListening();
+    return;
+  }
+
+  const combo = formatKey(e);
+  if (!combo) {
+    return;
+  }
+
+  hotkeyValue.textContent = combo;
+
+  hotkeyInput.value = combo;
+  stopListening();
+}
+
+function startListening() {
+  if (isListening) return;
+  isListening = true;
+  hotkeyCapture.classList.add('listening');
+  hotkeyInstruction.textContent = 'Listening (Press Esc to cancel)';
+  hotkeyValue.textContent = 'Press combo...';
+
+  hotkeyCapture.focus();
+  hotkeyCapture.addEventListener('keydown', handleHotkeyInput);
+}
+
+function stopListening() {
+  isListening = false;
+  hotkeyCapture.classList.remove('listening');
+  hotkeyInstruction.textContent = 'Click to capture';
+  hotkeyCapture.removeEventListener('keydown', handleHotkeyInput);
+
+  syncCaptureLabel();
+}
+
+hotkeyCapture.addEventListener('click', startListening);
+hotkeyCapture.addEventListener('focus', startListening);
+hotkeyCapture.addEventListener('blur', stopListening);
+
+function showMessage(kind, text) {
+  message.className = `banner show ${kind}`;
+  message.textContent = text;
+}
+
+function clearMessage() {
+  message.className = 'banner';
+  message.textContent = '';
+}
+
+function setFormValues(settings) {
+  hotkeyInput.value = settings.hotkey_shortcut;
+  syncCaptureLabel();
+  outputModeSelect.value = settings.output_mode;
+  gpuPreferenceSelect.value = settings.gpu_preference;
+  loggingModeSelect.value = settings.logging_mode;
+}
+
+async function loadSettings() {
+  clearMessage();
+
+  if (!invoke) {
+    showMessage('error', 'The Tauri command bridge is unavailable in this window.');
+    return;
+  }
+
+  try {
+    const settings = await invoke('load_settings');
+    setFormValues(settings);
+  } catch (error) {
+    showMessage('error', String(error));
+  }
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  clearMessage();
+
+  if (!invoke) {
+    showMessage('error', 'The Tauri command bridge is unavailable in this window.');
+    return;
+  }
+
+  const payload = {
+    hotkey_shortcut: hotkeyInput.value.trim(),
+    output_mode: outputModeSelect.value,
+    gpu_preference: gpuPreferenceSelect.value,
+    logging_mode: loggingModeSelect.value
+  };
+
+  try {
+    const result = await invoke('save_settings', { settings: payload });
+    showMessage('success', `${result.message} Saved to ${result.config_path}.`);
+  } catch (error) {
+    showMessage('error', String(error));
+  }
+}
+
+form.addEventListener('submit', saveSettings);
+reloadButton.addEventListener('click', loadSettings);
+document.getElementById('close-window').addEventListener('click', () => window.close());
+window.addEventListener('DOMContentLoaded', loadSettings);

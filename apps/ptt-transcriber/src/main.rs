@@ -3,6 +3,9 @@ mod logging;
 mod orchestrator;
 mod output;
 mod runtime;
+mod settings;
+mod shell_actions;
+mod tray;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +25,11 @@ use tauri::{
     tray::{TrayIcon, TrayIconBuilder},
 };
 use thiserror::Error;
+use tray::ShellStatus;
 
 const TRAY_ID: &str = "main-tray";
+const HELP_WINDOW_LABEL: &str = "main";
+const SETTINGS_WINDOW_LABEL: &str = "settings";
 
 #[derive(Debug, Error)]
 enum AppError {
@@ -47,8 +53,6 @@ enum StartupError {
     RuntimeInit(std::io::Error),
     #[error(transparent)]
     Tauri(#[from] tauri::Error),
-    #[error("default tray icon is missing from the tauri bundle configuration")]
-    MissingTrayIcon,
     #[error("{0}")]
     #[cfg(target_os = "macos")]
     UnsupportedPlatform(String),
@@ -121,14 +125,16 @@ fn build_tauri_app(
         .plugin(tauri_plugin_single_instance::init(|_app, args, cwd| {
             tracing::warn!(?args, ?cwd, "blocked second app instance");
         }))
+        .invoke_handler(tauri::generate_handler![settings::load_settings, settings::save_settings])
         .setup(move |app| {
             setup_tauri_shell(app, config, logging_guard, Arc::clone(&shutdown_for_setup)).map_err(Into::into)
         })
-        .on_window_event(|_window, event| {
-            // Prevent the default close-window behaviour from exiting the
-            // process; the tray Quit item is the only intentional exit path.
+        .on_window_event(|window, event| {
+            // The shell keeps a hidden help/about window alive and only quits
+            // through the explicit tray action.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                let _ = window.hide();
             }
         })
         .build(tauri::generate_context!())
@@ -151,31 +157,6 @@ struct ManagedStatusItem {
     item: MenuItem<tauri::Wry>,
 }
 
-#[derive(Debug)]
-enum DaemonReadiness {
-    Initializing,
-    Ready,
-    Failed(String),
-}
-
-impl DaemonReadiness {
-    fn status_label(&self) -> String {
-        match self {
-            Self::Initializing => "Status: initializing".to_owned(),
-            Self::Ready => "Status: ready".to_owned(),
-            Self::Failed(message) => format!("Status: failed ({message})"),
-        }
-    }
-
-    fn tooltip(&self) -> &'static str {
-        match self {
-            Self::Initializing => "ptt-transcriber: initializing",
-            Self::Ready => "ptt-transcriber: ready",
-            Self::Failed(_) => "ptt-transcriber: startup failed",
-        }
-    }
-}
-
 fn setup_tauri_shell(
     app: &mut tauri::App,
     config: AppConfig,
@@ -184,29 +165,52 @@ fn setup_tauri_shell(
 ) -> Result<(), StartupError> {
     app.manage(logging_guard);
 
-    let status_item = MenuItem::with_id(app, "status", "Status: initializing", false, None::<&str>)?;
+    let status_item = MenuItem::with_id(app, "status", ShellStatus::Initializing.status_label(), false, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let help_item = MenuItem::with_id(app, "help", "Help / About", true, None::<&str>)?;
+    let open_config_item = MenuItem::with_id(app, "open_config", "Open Config Folder", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&status_item, &settings_item, &help_item, &open_config_item, &quit_item])?;
     app.manage(ManagedStatusItem {
         item: status_item.clone(),
     });
 
     let shutdown_for_menu = Arc::clone(&shutdown);
-    let tray_icon = app.default_window_icon().cloned().ok_or(StartupError::MissingTrayIcon)?;
+    let tray_icon = ShellStatus::Initializing.icon().map_err(StartupError::from)?;
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(true)
-        .tooltip("ptt-transcriber")
+        .tooltip(ShellStatus::Initializing.tooltip())
         .icon(tray_icon)
-        .on_menu_event(move |app, event| {
-            if event.id.as_ref() == "quit" {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "settings" => {
+                if let Some(window) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            "help" => {
+                if let Some(window) = app.get_webview_window(HELP_WINDOW_LABEL) {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            "open_config" => {
+                if let Err(error) = shell_actions::open_config_directory() {
+                    tracing::warn!(%error, "failed to open config directory");
+                }
+            }
+            "quit" => {
                 shutdown_for_menu.store(true, Ordering::Relaxed);
                 app.exit(0);
             }
+            _ => {}
         })
         .build(app)?;
     app.manage(ManagedTray { _icon: tray });
-    update_shell_status(app.handle(), &DaemonReadiness::Initializing);
+    update_shell_status(app.handle(), ShellStatus::Initializing);
 
     // Construct the platform-specific daemon runtime after the shell is alive.
     let shutdown_for_thread = Arc::clone(&shutdown);
@@ -241,16 +245,18 @@ fn spawn_daemon_thread_linux(
     app_handle: tauri::AppHandle,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        if let Err(error) = run_linux_daemon(config, shutdown) {
+        if let Err(error) = run_linux_daemon(config, shutdown, &app_handle) {
             report_daemon_failure(&app_handle, error);
-        } else {
-            update_shell_status(&app_handle, &DaemonReadiness::Ready);
         }
     })
 }
 
 #[cfg(target_os = "linux")]
-fn run_linux_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+fn run_linux_daemon(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: &tauri::AppHandle,
+) -> Result<(), AppError> {
     let startup_runtime = build_startup_runtime()?;
     let runtime = startup_runtime.block_on(build_linux_runtime(&config))?;
     tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
@@ -263,10 +269,14 @@ fn run_linux_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), 
     let mut hotkey_adapter =
         hotkey::LinuxGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
     tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+    update_shell_status(app_handle, ShellStatus::Ready);
 
-    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-    })?;
+    run_daemon_loop(
+        &mut hotkey_adapter,
+        shutdown.as_ref(),
+        |status| update_shell_status(app_handle, status),
+        |event| orchestrator.handle_event(event).map_err(DaemonLoopError::from),
+    )?;
     tracing::info!("daemon loop exited cleanly");
     Ok(())
 }
@@ -300,16 +310,18 @@ fn spawn_daemon_thread_windows(
     app_handle: tauri::AppHandle,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        if let Err(error) = run_windows_daemon(config, shutdown) {
+        if let Err(error) = run_windows_daemon(config, shutdown, &app_handle) {
             report_daemon_failure(&app_handle, error);
-        } else {
-            update_shell_status(&app_handle, &DaemonReadiness::Ready);
         }
     })
 }
 
 #[cfg(target_os = "windows")]
-fn run_windows_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+fn run_windows_daemon(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: &tauri::AppHandle,
+) -> Result<(), AppError> {
     let startup_runtime = build_startup_runtime()?;
     let runtime = startup_runtime.block_on(build_windows_runtime(&config))?;
     tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
@@ -322,10 +334,14 @@ fn run_windows_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<()
     let mut hotkey_adapter =
         hotkey::WindowsGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
     tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+    update_shell_status(app_handle, ShellStatus::Ready);
 
-    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-    })?;
+    run_daemon_loop(
+        &mut hotkey_adapter,
+        shutdown.as_ref(),
+        |status| update_shell_status(app_handle, status),
+        |event| orchestrator.handle_event(event).map_err(DaemonLoopError::from),
+    )?;
     tracing::info!("daemon loop exited cleanly");
     Ok(())
 }
@@ -366,15 +382,18 @@ fn build_startup_runtime() -> Result<tokio::runtime::Runtime, AppError> {
 fn report_daemon_failure(app_handle: &tauri::AppHandle, error: impl std::fmt::Display) {
     let message = error.to_string();
     tracing::error!(error = %message, "daemon bootstrap failed");
-    update_shell_status(app_handle, &DaemonReadiness::Failed(message));
+    update_shell_status(app_handle, ShellStatus::Error);
 }
 
-fn update_shell_status(app_handle: &tauri::AppHandle, status: &DaemonReadiness) {
+fn update_shell_status(app_handle: &tauri::AppHandle, status: ShellStatus) {
     if let Some(state) = app_handle.try_state::<ManagedStatusItem>() {
         let _ = state.item.set_text(status.status_label());
     }
 
     if let Some(tray) = app_handle.tray_by_id(TRAY_ID) {
+        if let Ok(icon) = status.icon() {
+            let _ = tray.set_icon(Some(icon));
+        }
         let _ = tray.set_tooltip(Some(status.tooltip()));
     }
 }
@@ -405,9 +424,15 @@ enum PollResult {
     Shutdown,
 }
 
-fn run_daemon_loop<A, H>(adapter: &mut A, shutdown: &AtomicBool, mut handle_event: H) -> Result<(), DaemonLoopError>
+fn run_daemon_loop<A, S, H>(
+    adapter: &mut A,
+    shutdown: &AtomicBool,
+    mut set_status: S,
+    mut handle_event: H,
+) -> Result<(), DaemonLoopError>
 where
     A: hotkey::HotkeyAdapter,
+    S: FnMut(ShellStatus),
     H: FnMut(PttEvent) -> Result<orchestrator::OrchestratorOutcome, DaemonLoopError>,
 {
     const HOTKEY_POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -418,12 +443,20 @@ where
             return Ok(());
         }
 
-        match run_single_hotkey_cycle_with_shutdown(adapter, shutdown, HOTKEY_POLL_INTERVAL, &mut handle_event) {
+        match run_single_hotkey_cycle_with_shutdown(
+            adapter,
+            shutdown,
+            HOTKEY_POLL_INTERVAL,
+            &mut set_status,
+            &mut handle_event,
+        ) {
             Ok(CycleControl::Completed(outcome)) => {
+                set_status(ShellStatus::Ready);
                 tracing::info!(outcome = ?outcome, "hotkey cycle delivered");
             }
             Ok(CycleControl::Shutdown) => return Ok(()),
             Err(error) => {
+                set_status(ShellStatus::Error);
                 tracing::warn!(%error, "hotkey cycle failed, continuing daemon loop");
                 std::thread::sleep(ERROR_BACKOFF);
             }
@@ -431,20 +464,25 @@ where
     }
 }
 
-fn run_single_hotkey_cycle_with_shutdown<A, H>(
+fn run_single_hotkey_cycle_with_shutdown<A, S, H>(
     adapter: &mut A,
     shutdown: &AtomicBool,
     poll_interval: Duration,
+    set_status: &mut S,
     mut handle_event: H,
 ) -> Result<CycleControl, DaemonLoopError>
 where
     A: hotkey::HotkeyAdapter,
+    S: FnMut(ShellStatus),
     H: FnMut(PttEvent) -> Result<orchestrator::OrchestratorOutcome, DaemonLoopError>,
 {
     loop {
         match poll_hotkey_or_shutdown(adapter, shutdown, poll_interval)? {
             PollResult::Event(PttEvent::HotkeyPressed) => match handle_event(PttEvent::HotkeyPressed)? {
-                orchestrator::OrchestratorOutcome::RecordingStarted => break,
+                orchestrator::OrchestratorOutcome::RecordingStarted => {
+                    set_status(ShellStatus::Recording);
+                    break;
+                }
                 orchestrator::OrchestratorOutcome::Noop => continue,
                 other => return Err(DaemonLoopError::UnexpectedStartOutcome(other)),
             },
@@ -459,12 +497,15 @@ where
                 orchestrator::OrchestratorOutcome::Noop => continue,
                 other => return Err(DaemonLoopError::UnexpectedPressWhileRecording(other)),
             },
-            PollResult::Event(PttEvent::HotkeyReleased) => match handle_event(PttEvent::HotkeyReleased)? {
-                orchestrator::OrchestratorOutcome::TranscriptDelivered(outcome) => {
-                    return Ok(CycleControl::Completed(outcome));
+            PollResult::Event(PttEvent::HotkeyReleased) => {
+                set_status(ShellStatus::Processing);
+                match handle_event(PttEvent::HotkeyReleased)? {
+                    orchestrator::OrchestratorOutcome::TranscriptDelivered(outcome) => {
+                        return Ok(CycleControl::Completed(outcome));
+                    }
+                    other => return Err(DaemonLoopError::UnexpectedReleaseOutcome(other)),
                 }
-                other => return Err(DaemonLoopError::UnexpectedReleaseOutcome(other)),
-            },
+            }
             PollResult::Timeout => continue,
             PollResult::Shutdown => return Ok(CycleControl::Shutdown),
         }
@@ -575,8 +616,13 @@ mod tests {
         let mut handled = Vec::new();
 
         let shutdown = AtomicBool::new(false);
-        let outcome =
-            run_single_hotkey_cycle_with_shutdown(&mut adapter, &shutdown, Duration::from_millis(1), |event| {
+        let mut set_status = |_| {};
+        let outcome = run_single_hotkey_cycle_with_shutdown(
+            &mut adapter,
+            &shutdown,
+            Duration::from_millis(1),
+            &mut set_status,
+            |event| {
                 handled.push(event);
                 match handled.as_slice() {
                     [PttEvent::HotkeyPressed] => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
@@ -592,12 +638,13 @@ mod tests {
                         message: "unexpected event sequence".to_owned(),
                     })),
                 }
-            })
-            .map(|control| match control {
-                CycleControl::Completed(outcome) => outcome,
-                CycleControl::Shutdown => panic!("single cycle test should not shutdown"),
-            })
-            .expect("single hotkey cycle should complete");
+            },
+        )
+        .map(|control| match control {
+            CycleControl::Completed(outcome) => outcome,
+            CycleControl::Shutdown => panic!("single cycle test should not shutdown"),
+        })
+        .expect("single hotkey cycle should complete");
 
         assert_eq!(
             handled,
@@ -625,11 +672,15 @@ mod tests {
         let mut adapter = FailingHotkeyAdapter;
 
         let shutdown = AtomicBool::new(false);
-        let error =
-            run_single_hotkey_cycle_with_shutdown(&mut adapter, &shutdown, Duration::from_millis(1), |_event| {
-                Ok(orchestrator::OrchestratorOutcome::Noop)
-            })
-            .expect_err("missing events should fail");
+        let mut set_status = |_| {};
+        let error = run_single_hotkey_cycle_with_shutdown(
+            &mut adapter,
+            &shutdown,
+            Duration::from_millis(1),
+            &mut set_status,
+            |_event| Ok(orchestrator::OrchestratorOutcome::Noop),
+        )
+        .expect_err("missing events should fail");
 
         assert!(matches!(
             error,
@@ -649,24 +700,29 @@ mod tests {
         let mut delivered = Vec::new();
         let mut handled = 0usize;
 
-        let result = run_daemon_loop(&mut adapter, &shutdown, |_event| {
-            handled += 1;
-            match handled {
-                1 | 3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
-                2 | 4 => {
-                    delivered.push(handled);
-                    if handled == 4 {
-                        shutdown.store(true, Ordering::Relaxed);
+        let result = run_daemon_loop(
+            &mut adapter,
+            &shutdown,
+            |_| {},
+            |_event| {
+                handled += 1;
+                match handled {
+                    1 | 3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
+                    2 | 4 => {
+                        delivered.push(handled);
+                        if handled == 4 {
+                            shutdown.store(true, Ordering::Relaxed);
+                        }
+                        Ok(orchestrator::OrchestratorOutcome::TranscriptDelivered(
+                            ptt_output::DeliveryMethod::TextInjection,
+                        ))
                     }
-                    Ok(orchestrator::OrchestratorOutcome::TranscriptDelivered(
-                        ptt_output::DeliveryMethod::TextInjection,
-                    ))
+                    _ => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
+                        message: "unexpected daemon event sequence".to_owned(),
+                    })),
                 }
-                _ => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
-                    message: "unexpected daemon event sequence".to_owned(),
-                })),
-            }
-        });
+            },
+        );
 
         assert!(matches!(result, Ok(())));
         assert_eq!(delivered, vec![2, 4]);
@@ -684,26 +740,31 @@ mod tests {
         let mut handled = 0usize;
         let mut successes = 0usize;
 
-        let result = run_daemon_loop(&mut adapter, &shutdown, |_event| {
-            handled += 1;
-            match handled {
-                1 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
-                2 => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
-                    message: "transcription failed".to_owned(),
-                })),
-                3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
-                4 => {
-                    successes += 1;
-                    shutdown.store(true, Ordering::Relaxed);
-                    Ok(orchestrator::OrchestratorOutcome::TranscriptDelivered(
-                        ptt_output::DeliveryMethod::TextInjection,
-                    ))
+        let result = run_daemon_loop(
+            &mut adapter,
+            &shutdown,
+            |_| {},
+            |_event| {
+                handled += 1;
+                match handled {
+                    1 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
+                    2 => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
+                        message: "transcription failed".to_owned(),
+                    })),
+                    3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
+                    4 => {
+                        successes += 1;
+                        shutdown.store(true, Ordering::Relaxed);
+                        Ok(orchestrator::OrchestratorOutcome::TranscriptDelivered(
+                            ptt_output::DeliveryMethod::TextInjection,
+                        ))
+                    }
+                    _ => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
+                        message: "unexpected daemon event sequence".to_owned(),
+                    })),
                 }
-                _ => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
-                    message: "unexpected daemon event sequence".to_owned(),
-                })),
-            }
-        });
+            },
+        );
 
         assert!(matches!(result, Ok(())));
         assert_eq!(successes, 1);
@@ -714,7 +775,12 @@ mod tests {
         let mut adapter = FakeHotkeyAdapter::new(vec![PttEvent::HotkeyPressed]);
         let shutdown = AtomicBool::new(true);
 
-        let result = run_daemon_loop(&mut adapter, &shutdown, |_event| Ok(orchestrator::OrchestratorOutcome::Noop));
+        let result = run_daemon_loop(
+            &mut adapter,
+            &shutdown,
+            |_| {},
+            |_event| Ok(orchestrator::OrchestratorOutcome::Noop),
+        );
 
         assert!(matches!(result, Ok(())));
         assert_eq!(adapter.cursor, 0);
@@ -726,12 +792,18 @@ mod tests {
         let shutdown = AtomicBool::new(false);
         let mut handled = Vec::new();
 
-        let result =
-            run_single_hotkey_cycle_with_shutdown(&mut adapter, &shutdown, Duration::from_millis(1), |event| {
+        let mut set_status = |_| {};
+        let result = run_single_hotkey_cycle_with_shutdown(
+            &mut adapter,
+            &shutdown,
+            Duration::from_millis(1),
+            &mut set_status,
+            |event| {
                 handled.push(event);
                 shutdown.store(true, Ordering::Relaxed);
                 Ok(orchestrator::OrchestratorOutcome::RecordingStarted)
-            });
+            },
+        );
 
         assert!(matches!(result, Ok(CycleControl::Shutdown)));
         assert_eq!(handled, vec![PttEvent::HotkeyPressed]);

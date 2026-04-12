@@ -22,6 +22,7 @@ ptt-config = { path = "../../crates/ptt-config" }
 ptt-core = { path = "../../crates/ptt-core" }
 ptt-output = { path = "../../crates/ptt-output" }
 ptt-transcription = { path = "../../crates/ptt-transcription" }
+serde.workspace = true
 tauri.workspace = true
 tauri-plugin-single-instance.workspace = true
 thiserror.workspace = true

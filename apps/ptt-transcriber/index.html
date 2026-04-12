@@ -1,5 +1,228 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>ptt-transcriber</title></head>
-<body></body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ptt-transcriber - About</title>
+  <style>
+    :root {
+      --bg: #161616;
+      --surface: #111827;
+      --surface-soft: #0f172a;
+      --fg: #eeeeee;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --muted: #9ca3af;
+      --border: #2f3641;
+      --radius: 12px;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --space-lg: 20px;
+      --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-family);
+      line-height: 1.5;
+      padding: 18px;
+      display: grid;
+      align-content: start;
+      height: 100vh;
+      -webkit-user-select: none;
+      user-select: none;
+      overflow: hidden;
+      color-scheme: dark;
+    }
+
+    .container {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto auto;
+      gap: var(--space-lg);
+    }
+
+    .hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .icon-container {
+      width: 52px;
+      height: 52px;
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      box-shadow: 0 10px 30px rgba(37, 99, 235, 0.25);
+    }
+
+    .icon-container svg {
+      width: 28px;
+      height: 28px;
+      fill: #ffffff;
+    }
+
+    .hero-copy {
+      display: grid;
+      gap: 2px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    .version {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .lede {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .info-section {
+      display: grid;
+      gap: 10px;
+    }
+
+    .info-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      font-size: 0.9rem;
+    }
+
+    .info-label {
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .info-value {
+      font-family: monospace;
+      background: var(--accent-soft);
+      padding: 4px 8px;
+      border-radius: 4px;
+      color: var(--accent);
+      text-align: right;
+    }
+
+    .footer {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .close-btn {
+      justify-self: end;
+      padding: 8px 18px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      font-family: var(--font-family);
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+
+    .close-btn:hover {
+      border-color: var(--fg);
+      color: var(--fg);
+      background: rgba(255, 255, 255, 0.04);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="hero">
+      <div class="icon-container">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/>
+        </svg>
+      </div>
+      <div class="hero-copy">
+        <h1>Push-to-Talk Transcriber</h1>
+        <div class="version" id="app-version">v—</div>
+      </div>
+    </div>
+    <div class="lede">A local-first dictation utility that listens while you hold the hotkey, then types the transcript into your active app.</div>
+    
+    <div class="info-section">
+      <div class="info-row">
+        <span class="info-label">Global Hotkey</span>
+        <span class="info-value" id="current-hotkey">Loading...</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Engine</span>
+        <span class="info-value">Whisper Local</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Status</span>
+        <span class="info-value">Waiting</span>
+      </div>
+    </div>
+
+    <div class="footer">
+      Running locally. Audio never leaves your device.
+    </div>
+    <button class="close-btn" id="close-btn" type="button">Close</button>
+  </div>
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    const getVersion = window.__TAURI__?.app?.getVersion;
+
+    async function init() {
+      // Load live app version
+      const verEl = document.getElementById('app-version');
+      if (getVersion) {
+        try {
+          const v = await getVersion();
+          verEl.textContent = 'v' + v;
+        } catch (_) {
+          verEl.textContent = 'v0.1.0';
+        }
+      } else {
+        verEl.textContent = 'v0.1.0';
+      }
+
+      // Load live hotkey shortcut
+      const hotkeyEl = document.getElementById('current-hotkey');
+      if (invoke) {
+        try {
+          const settings = await invoke('load_settings');
+          hotkeyEl.textContent = settings.hotkey_shortcut;
+        } catch (_) {
+          hotkeyEl.textContent = 'Unknown';
+        }
+      } else {
+        hotkeyEl.textContent = 'Unavailable';
+      }
+
+      // Close button
+      document.getElementById('close-btn').addEventListener('click', () => {
+        window.close();
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
 </html>
