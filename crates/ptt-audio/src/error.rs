@@ -97,6 +97,6 @@ pub enum NormalizationError {
     },
     #[error("sample at index {index} is not finite")]
     NonFiniteSample { index: usize },
-    #[error("sample at index {index} is outside the normalized range [-1.0, 1.0]: {value}")]
+    #[error("sample at index {index} is outside the accepted capture tolerance [-1.5, 1.5]: {value}")]
     SampleOutOfRange { index: usize, value: f32 },
 }

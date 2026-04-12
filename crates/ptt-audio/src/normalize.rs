@@ -2,6 +2,8 @@ use crate::capture::{CapturedAudio, validate_sample_layout};
 use crate::error::NormalizationError;
 use crate::format::{NORMALIZED_CHANNELS, NORMALIZED_SAMPLE_RATE_HZ};
 
+const ACCEPTED_SAMPLE_TOLERANCE: f32 = 1.5;
+
 /// Canonical backend-ready audio representation used by later transcription
 /// adapters.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,20 +51,24 @@ pub fn normalize(captured: CapturedAudio) -> Result<NormalizedAudio, Normalizati
         });
     }
 
+    let mut tolerated_samples = Vec::with_capacity(captured.samples().len());
+
     for (index, sample) in captured.samples().iter().copied().enumerate() {
         if !sample.is_finite() {
             return Err(NormalizationError::NonFiniteSample { index });
         }
 
-        if !(-1.0..=1.0).contains(&sample) {
+        if !(-ACCEPTED_SAMPLE_TOLERANCE..=ACCEPTED_SAMPLE_TOLERANCE).contains(&sample) {
             return Err(NormalizationError::SampleOutOfRange { index, value: sample });
         }
+
+        tolerated_samples.push(sample.clamp(-1.0, 1.0));
     }
 
     let normalized_samples = if format.sample_rate_hz() == NORMALIZED_SAMPLE_RATE_HZ {
-        captured.samples().to_vec()
+        tolerated_samples
     } else {
-        resample_linear_mono(captured.samples(), format.sample_rate_hz(), NORMALIZED_SAMPLE_RATE_HZ)
+        resample_linear_mono(&tolerated_samples, format.sample_rate_hz(), NORMALIZED_SAMPLE_RATE_HZ)
     };
 
     let peak_amplitude = normalized_samples
@@ -173,10 +179,21 @@ mod tests {
     #[test]
     fn normalize_rejects_out_of_range_samples() {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let error = normalize(CapturedAudio::try_new(format, vec![1.2]).expect("audio should be structurally valid"))
+        let error = normalize(CapturedAudio::try_new(format, vec![1.6]).expect("audio should be structurally valid"))
             .expect_err("out-of-range sample should fail");
 
-        assert_eq!(error, NormalizationError::SampleOutOfRange { index: 0, value: 1.2 });
+        assert_eq!(error, NormalizationError::SampleOutOfRange { index: 0, value: 1.6 });
+    }
+
+    #[test]
+    fn normalize_clamps_small_live_input_overshoot() {
+        let format = AudioFormat::new(16_000, 1).expect("format should be valid");
+        let audio = CapturedAudio::try_new(format, vec![1.0290617, -1.0914617]).expect("audio should be valid");
+
+        let normalized = normalize(audio).expect("small overshoot should be tolerated");
+
+        assert_eq!(normalized.samples(), &[1.0, -1.0]);
+        assert_eq!(normalized.peak_amplitude(), 1.0);
     }
 
     #[test]

@@ -1,4 +1,6 @@
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SizedSample, Stream, StreamConfig};
@@ -9,6 +11,11 @@ use crate::format::{AudioFormat, NORMALIZED_CHANNELS, NORMALIZED_SAMPLE_RATE_HZ}
 use crate::normalize::{NormalizedAudio, normalize};
 use crate::session::RecordingSession;
 
+const INITIAL_CAPTURE_GRACE: Duration = Duration::from_millis(150);
+const POST_RELEASE_TAIL: Duration = Duration::from_millis(250);
+const PRE_ROLL_DURATION: Duration = Duration::from_millis(400);
+const CAPTURE_WAIT_POLL: Duration = Duration::from_millis(10);
+
 /// Minimal CPAL-backed recorder for the app-level press-to-record flow.
 ///
 /// This adapter intentionally keeps the contract narrow: it captures from the
@@ -18,6 +25,7 @@ use crate::session::RecordingSession;
 pub struct CpalRecorder {
     stream: Option<Stream>,
     state: Option<Arc<Mutex<CaptureState>>>,
+    capture_format: Option<AudioFormat>,
 }
 
 impl CpalRecorder {
@@ -25,33 +33,34 @@ impl CpalRecorder {
         Self {
             stream: None,
             state: None,
+            capture_format: None,
         }
     }
 
+    pub fn warmup_capture(&mut self) -> Result<(), CpalRecorderError> {
+        self.ensure_stream_started().map(|_| ())
+    }
+
     pub fn start_recording(&mut self) -> Result<(), CpalRecorderError> {
-        if self.stream.is_some() {
+        self.ensure_stream_started()?;
+
+        let state = self.state.as_ref().ok_or(CpalRecorderError::NotRecording)?;
+        let mut state = state
+            .lock()
+            .map_err(|_| CpalRecorderError::capture("capture state mutex was poisoned"))?;
+
+        if state.session.is_some() {
             return Err(CpalRecorderError::AlreadyRecording);
         }
 
-        let host = cpal::default_host();
-        let device = host.default_input_device().ok_or(CpalRecorderError::NoInputDevice)?;
-        let selected = select_supported_config(&device)?;
-        let session_format = AudioFormat::new(selected.config.sample_rate, NORMALIZED_CHANNELS)
-            .map_err(CpalRecorderError::unsupported_input_config)?;
-        let state = Arc::new(Mutex::new(CaptureState::new(RecordingSession::new(session_format))));
-
-        let stream = build_stream(&device, &selected, Arc::clone(&state))?;
-        stream.play().map_err(CpalRecorderError::play_stream)?;
-
-        self.stream = Some(stream);
-        self.state = Some(state);
+        state.start_session();
         Ok(())
     }
 
     pub fn stop_recording(&mut self) -> Result<NormalizedAudio, CpalRecorderError> {
-        let state = self.state.take().ok_or(CpalRecorderError::NotRecording)?;
-        let stream = self.stream.take().ok_or(CpalRecorderError::NotRecording)?;
-        drop(stream);
+        let state = Arc::clone(self.state.as_ref().ok_or(CpalRecorderError::NotRecording)?);
+        wait_for_initial_capture(&state, INITIAL_CAPTURE_GRACE, CAPTURE_WAIT_POLL);
+        wait_for_post_release_tail(&state, POST_RELEASE_TAIL, CAPTURE_WAIT_POLL);
 
         let mut state = state
             .lock()
@@ -67,7 +76,73 @@ impl CpalRecorder {
     }
 
     pub fn is_recording(&self) -> bool {
-        self.stream.is_some()
+        self.state
+            .as_ref()
+            .and_then(|state| state.lock().ok().map(|state| state.session.is_some()))
+            .unwrap_or(false)
+    }
+
+    fn ensure_stream_started(&mut self) -> Result<AudioFormat, CpalRecorderError> {
+        if let Some(format) = self.capture_format {
+            return Ok(format);
+        }
+
+        let host = cpal::default_host();
+        let device = host.default_input_device().ok_or(CpalRecorderError::NoInputDevice)?;
+        let selected = select_supported_config(&device)?;
+        let capture_format = AudioFormat::new(selected.config.sample_rate, NORMALIZED_CHANNELS)
+            .map_err(CpalRecorderError::unsupported_input_config)?;
+        let pre_roll_capacity = pre_roll_capacity_samples(capture_format.sample_rate_hz(), PRE_ROLL_DURATION);
+        let state = Arc::new(Mutex::new(CaptureState::new(capture_format, pre_roll_capacity)));
+
+        let stream = build_stream(&device, &selected, Arc::clone(&state))?;
+        stream.play().map_err(CpalRecorderError::play_stream)?;
+
+        self.capture_format = Some(capture_format);
+        self.state = Some(state);
+        self.stream = Some(stream);
+
+        Ok(capture_format)
+    }
+}
+
+fn wait_for_initial_capture(state: &Arc<Mutex<CaptureState>>, grace_period: Duration, poll_interval: Duration) {
+    let deadline = Instant::now() + grace_period;
+
+    while Instant::now() < deadline {
+        let should_wait = match state.lock() {
+            Ok(state) => {
+                if state.runtime_error.is_some() {
+                    return;
+                }
+
+                state.session.as_ref().is_some_and(RecordingSession::is_empty)
+            }
+            Err(_) => return,
+        };
+
+        if !should_wait {
+            return;
+        }
+
+        std::thread::sleep(poll_interval);
+    }
+}
+
+fn wait_for_post_release_tail(state: &Arc<Mutex<CaptureState>>, tail_duration: Duration, poll_interval: Duration) {
+    let deadline = Instant::now() + tail_duration;
+
+    while Instant::now() < deadline {
+        let should_continue = match state.lock() {
+            Ok(state) => state.runtime_error.is_none() && state.session.is_some(),
+            Err(_) => false,
+        };
+
+        if !should_continue {
+            return;
+        }
+
+        std::thread::sleep(poll_interval);
     }
 }
 
@@ -78,17 +153,47 @@ impl Default for CpalRecorder {
 }
 
 struct CaptureState {
+    format: AudioFormat,
     session: Option<RecordingSession>,
+    pre_roll_samples: VecDeque<f32>,
+    pre_roll_capacity: usize,
     runtime_error: Option<CpalRecorderError>,
 }
 
 impl CaptureState {
-    fn new(session: RecordingSession) -> Self {
+    fn new(format: AudioFormat, pre_roll_capacity: usize) -> Self {
         Self {
-            session: Some(session),
+            format,
+            session: None,
+            pre_roll_samples: VecDeque::with_capacity(pre_roll_capacity),
+            pre_roll_capacity,
             runtime_error: None,
         }
     }
+
+    fn start_session(&mut self) {
+        let mut session = RecordingSession::new(self.format);
+        if !self.pre_roll_samples.is_empty() {
+            let pre_roll = self.pre_roll_samples.iter().copied().collect::<Vec<_>>();
+            session
+                .push_chunk(CapturedChunk::new_unchecked(self.format, pre_roll))
+                .expect("pre-roll samples should match the warmed capture format");
+        }
+        self.session = Some(session);
+    }
+
+    fn push_pre_roll_samples(&mut self, samples: &[f32]) {
+        for sample in samples {
+            if self.pre_roll_samples.len() == self.pre_roll_capacity {
+                let _ = self.pre_roll_samples.pop_front();
+            }
+            self.pre_roll_samples.push_back(*sample);
+        }
+    }
+}
+
+fn pre_roll_capacity_samples(sample_rate_hz: u32, duration: Duration) -> usize {
+    ((sample_rate_hz as u128 * duration.as_millis()) / 1_000) as usize
 }
 
 struct InputStreamConfig {
@@ -245,8 +350,9 @@ fn push_mono_chunk(state: &Arc<Mutex<CaptureState>>, mono: Vec<f32>) {
         return;
     }
 
+    state.push_pre_roll_samples(&mono);
+
     let Some(session) = state.session.as_mut() else {
-        state.runtime_error = Some(CpalRecorderError::capture("recording session was already closed"));
         return;
     };
 
@@ -268,6 +374,7 @@ fn store_runtime_error(state: &Arc<Mutex<CaptureState>>, error: CpalRecorderErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     #[test]
     fn new_recorder_is_idle() {
@@ -312,7 +419,11 @@ mod tests {
     #[test]
     fn push_mono_chunk_records_samples_into_session() {
         let format = AudioFormat::new(48_000, 1).expect("capture format should build");
-        let state = Arc::new(Mutex::new(CaptureState::new(RecordingSession::new(format))));
+        let state = Arc::new(Mutex::new(CaptureState::new(format, 8)));
+        state
+            .lock()
+            .expect("capture state mutex should not be poisoned")
+            .start_session();
 
         push_mono_chunk(&state, vec![0.1, -0.1]);
 
@@ -321,5 +432,102 @@ mod tests {
         assert_eq!(session.format().sample_rate_hz(), 48_000);
         assert_eq!(session.sample_count(), 2);
         assert!(state.runtime_error.is_none());
+    }
+
+    #[test]
+    fn wait_for_initial_capture_allows_first_chunk_to_arrive() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let state = Arc::new(Mutex::new(CaptureState::new(format, 8)));
+        state
+            .lock()
+            .expect("capture state mutex should not be poisoned")
+            .start_session();
+        let callback_state = Arc::clone(&state);
+
+        let producer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            push_mono_chunk(&callback_state, vec![0.1, -0.1]);
+        });
+
+        wait_for_initial_capture(&state, Duration::from_millis(100), Duration::from_millis(5));
+        producer.join().expect("producer thread should finish");
+
+        let state = state.lock().expect("capture state mutex should not be poisoned");
+        let session = state.session.as_ref().expect("session should still exist");
+        assert_eq!(session.sample_count(), 2);
+    }
+
+    #[test]
+    fn wait_for_initial_capture_times_out_when_no_audio_arrives() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let state = Arc::new(Mutex::new(CaptureState::new(format, 8)));
+        state
+            .lock()
+            .expect("capture state mutex should not be poisoned")
+            .start_session();
+
+        wait_for_initial_capture(&state, Duration::from_millis(20), Duration::from_millis(5));
+
+        let state = state.lock().expect("capture state mutex should not be poisoned");
+        let session = state.session.as_ref().expect("session should still exist");
+        assert!(session.is_empty());
+    }
+
+    #[test]
+    fn wait_for_post_release_tail_keeps_session_alive_for_trailing_chunk() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let state = Arc::new(Mutex::new(CaptureState::new(format, 8)));
+        state
+            .lock()
+            .expect("capture state mutex should not be poisoned")
+            .start_session();
+        let callback_state = Arc::clone(&state);
+
+        let producer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            push_mono_chunk(&callback_state, vec![0.25, -0.25]);
+        });
+
+        wait_for_post_release_tail(&state, Duration::from_millis(80), Duration::from_millis(5));
+        producer.join().expect("producer thread should finish");
+
+        let state = state.lock().expect("capture state mutex should not be poisoned");
+        let session = state.session.as_ref().expect("session should still exist");
+        assert_eq!(session.sample_count(), 2);
+    }
+
+    #[test]
+    fn start_session_seeds_recording_from_preroll_samples() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let mut state = CaptureState::new(format, 8);
+        state.push_pre_roll_samples(&[0.1, 0.2, 0.3]);
+
+        state.start_session();
+
+        let session = state.session.as_ref().expect("session should exist");
+        assert_eq!(session.sample_count(), 3);
+    }
+
+    #[test]
+    fn preroll_buffer_keeps_only_most_recent_samples() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let mut state = CaptureState::new(format, 3);
+
+        state.push_pre_roll_samples(&[0.1, 0.2, 0.3, 0.4]);
+
+        assert_eq!(state.pre_roll_samples.iter().copied().collect::<Vec<_>>(), vec![0.2, 0.3, 0.4]);
+    }
+
+    #[test]
+    fn idle_capture_updates_preroll_without_runtime_error() {
+        let format = AudioFormat::new(48_000, 1).expect("capture format should build");
+        let state = Arc::new(Mutex::new(CaptureState::new(format, 4)));
+
+        push_mono_chunk(&state, vec![0.25, -0.25]);
+
+        let state = state.lock().expect("capture state mutex should not be poisoned");
+        assert!(state.session.is_none());
+        assert!(state.runtime_error.is_none());
+        assert_eq!(state.pre_roll_samples.iter().copied().collect::<Vec<_>>(), vec![0.25, -0.25]);
     }
 }
