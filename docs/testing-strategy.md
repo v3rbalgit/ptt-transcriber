@@ -47,7 +47,7 @@ The goal is orchestration confidence, not device realism.
 Real OS integration must be validated manually at the edge because global hotkeys, microphone permissions, and text insertion depend on the runtime environment.
 
 Current smoke-test target:
-- **Linux X11** -- the reference platform with full end-to-end validation
+- **Linux X11** -- the reference platform with full end-to-end validation, including the minimal Tauri tray shell
 
 Platforms with adapter code but no smoke-test validation yet:
 - macOS (hotkey, output, runtime builder exist; not tested on real hardware)
@@ -195,11 +195,11 @@ Each supported platform should eventually verify:
 6. transcript is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
-Currently only Linux X11 can run all seven steps. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
+Currently only Linux X11 can run all seven steps. Linux also has a working minimal Tauri shell that should be included in smoke checks. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
 
-## UX layer verification (upcoming Tauri shell phases)
+## UX layer verification (current shell + upcoming richer phases)
 
-The Tauri 2.x shell adds a UI surface on top of the daemon core. The testing strategy for the shell layers follows the same pattern: contract tests with fakes for the bridge logic, integration tests for the wiring, and manual smoke checks for platform-specific behavior.
+The Tauri 2.x shell already provides the first UI surface on top of the daemon core. The testing strategy for the shell layers follows the same pattern: contract tests with fakes for the bridge logic, integration tests for the wiring, and manual smoke checks for platform-specific behavior.
 
 ### Tray and menu actions
 
@@ -210,11 +210,17 @@ Contract tests verify that menu actions produce the correct orchestrator events:
 - "quit" menu item sets the shutdown flag
 - menu actions produce the same orchestrator outcomes as real hotkey events
 
-Manual smoke checks:
+Current smoke checks:
 
 - tray icon appears after daemon startup
 - clicking the tray icon shows the menu
-- menu items are enabled/disabled based on current state
+- tray menu shows startup state and quit action
+- quit action exits cleanly
+- second instance is rejected
+
+Future smoke checks:
+
+- richer menu items are enabled/disabled based on current state
 - daemon loop continues running if the tray process crashes
 
 ### State-to-indicator mapping

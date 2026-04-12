@@ -8,13 +8,13 @@
 
 The main architectural goal is to isolate the OS-facing parts of the system from the domain flow so the core behavior stays testable without depending on actual keyboard hooks, microphones, or desktop sessions.
 
-The core pipeline is wired end to end on Linux X11: real hotkey adapter, real daemon loop, and structured logging. macOS and Windows have hotkey adapters, output adapters, and runtime builders in code but have not been smoke-tested on real hardware. The next major work is a Tauri 2.x tray-first shell, followed by platform parity validation and release hardening.
+The core pipeline is wired end to end on Linux X11: real hotkey adapter, real daemon loop, structured logging, and a minimal Tauri tray shell. macOS and Windows have hotkey adapters, output adapters, and runtime builders in code but have not been smoke-tested on real hardware. The next major work is richer tray/window UX, followed by platform parity validation and release hardening.
 
 ## Key decisions
 
 ### 1. Background daemon first
 
-The product is a utility, not a document editor. The daemon owns the runtime loop and exposes only minimal control and config entry points. The daemon core is the source of truth; the Tauri shell (next phase) wraps it as a tray-first UX surface.
+The product is a utility, not a document editor. The daemon owns the runtime loop and exposes only minimal control and config entry points. The daemon core is the source of truth; the Tauri shell wraps it as a tray-first UX surface.
 
 ### 2. Batch transcription on release
 
@@ -37,7 +37,7 @@ Linux X11 output now uses enigo for native text injection. Clipboard delivery re
 ```
 ptt-config        Config schema, defaults, TOML loading, validation
 ptt-core          Minimal push-to-talk state machine (Idle/Recording)
-ptt-audio         Recording session boundary, normalized audio contract, CPAL recorder
+ptt-audio         Recording session boundary, normalized audio contract, warmed CPAL recorder with pre-roll
 ptt-transcription Transcriber trait, whisper-rs backend, model download/caching, GPU-aware config
 ptt-output        OutputSink trait, delivery request/outcome model, platform adapters (enigo + arboard)
 ```
@@ -49,7 +49,7 @@ The app layer (`apps/ptt-transcriber`) contains:
 - **output.rs** -- `AppOutput<S>` wraps an `OutputSink` with a `DeliveryRequest`. Constructs platform-specific sinks from config.
 - **hotkey.rs** -- `HotkeyAdapter` trait and platform implementations (Linux X11, macOS, Windows) via `global-hotkey`. Includes X11 session validation.
 - **logging.rs** -- Structured logging via `tracing`. Supports console, file (dual), and off modes. Rolling daily log files with configurable level.
-- **main.rs** -- Entry point. Loads config, initializes logging, performs startup model readiness, builds the platform runtime, registers the real hotkey adapter, and runs the daemon loop with SIGINT/SIGTERM shutdown.
+- **main.rs** -- Entry point. Loads config, initializes logging, boots the minimal Tauri shell, warms the recorder, performs startup model readiness, builds the platform runtime, registers the real hotkey adapter, and runs the daemon loop with SIGINT/SIGTERM shutdown.
 
 ## Runtime components
 
@@ -63,7 +63,7 @@ Owns OS-specific registration and emits domain-level events like `Pressed` and `
 
 ### Recording session
 
-Owns microphone lifecycle and raw sample collection for a single hold-to-record interaction. CPAL is the settled recording path. The `RecordingPort` trait remains as a testing seam around the orchestrator.
+Owns microphone lifecycle and raw sample collection for a single hold-to-record interaction. CPAL is the settled recording path. The recorder now keeps the input stream warm, fills a bounded pre-roll buffer continuously, and seeds each new recording session from that buffer before live audio continues into the same session. The `RecordingPort` trait remains as a testing seam around the orchestrator.
 
 ### Audio normalization pipeline
 
@@ -112,9 +112,19 @@ All three platforms have adapter implementations:
 
 macOS and Windows adapters compile and pass unit tests but have not been smoke-tested on real hardware.
 
-### Upcoming desktop shell
+### Current desktop shell
 
-The next phase adds a tray-first desktop shell on top of the daemon core. That shell is expected to provide:
+The current Linux X11 build already runs inside a minimal tray-first desktop shell. Today it provides:
+
+- a hidden main window
+- a tray / menu-bar entry point
+- startup status reporting through the tray menu and tooltip
+- a quit action
+- single-instance enforcement
+
+### Next UX phases
+
+The next shell phases add:
 
 - a system tray / menu-bar entry point
 - a dedicated settings window
@@ -153,20 +163,21 @@ Invariants:
 1. The daemon loads config and initializes structured logging.
 2. The transcription model is loaded or downloaded; GPU capability is reported.
 3. The hotkey adapter registers the global shortcut.
-4. The daemon loop begins:
+4. The Tauri shell starts and exposes the tray entry point.
+5. The daemon loop begins:
    a. The hotkey adapter emits `Pressed`.
    b. The orchestrator starts a recording session.
    c. The hotkey adapter emits `Released`.
    d. The orchestrator closes the recording session and hands audio to normalization.
    e. The transcription adapter produces a final transcript.
    f. The output adapter attempts insertion.
-5. If SIGINT or SIGTERM is received, the loop exits cleanly between poll intervals.
+6. If SIGINT or SIGTERM is received, the loop exits cleanly between poll intervals.
 
 ## Platform boundaries
 
 ### Linux X11
 
-The reference platform. Full adapter wiring exists for hotkey (global-hotkey), output (enigo + arboard), daemon loop, and structured logging. End-to-end tested.
+The reference platform. Full adapter wiring exists for hotkey (global-hotkey), output (enigo + arboard), daemon loop, structured logging, warmed capture, and the minimal Tauri tray shell. End-to-end tested.
 
 ### macOS
 

@@ -4,7 +4,7 @@
 
 Shape `ptt-transcriber` into a production-grade tray-first application by adding a Tauri 2.x shell around the existing daemon core, then validating platform parity and shipping installable artifacts.
 
-The daemon core is complete: config, state machine, audio, transcription, output, orchestrator, daemon loop, structured logging, and hotkey adapters all exist and run end-to-end on Linux X11. The remaining work is the Tauri shell, platform parity validation, and release hardening.
+The daemon core is complete: config, state machine, audio, transcription, output, orchestrator, daemon loop, structured logging, hotkey adapters, and a minimal Tauri tray shell all exist and run end-to-end on Linux X11. The remaining work is richer UX, platform parity validation, and release hardening.
 
 ## Completed work
 
@@ -60,31 +60,46 @@ Main event loop: hotkey events -> orchestrator -> recording -> transcription -> 
 
 Structured logging via `tracing` throughout the pipeline. Three modes: console, dual (console + rolling file), and off. Startup banner: execution path (CPU/GPU), model status, hotkey binding, output mode. Transcription failure: log with enough context to diagnose (audio duration, model path, error). Delivery failure: log the fallback path taken. User-facing error messages that suggest remediation.
 
+### Phase 7 -- Tauri 2.x bootstrap
+
+Purpose: wrap the daemon core in a minimal tray-first desktop shell.
+
+Delivered:
+- Tauri 2.x app shell inside `apps/ptt-transcriber`
+- hidden main window with tray/menu-bar entry point
+- status label + quit menu in the tray
+- single-instance enforcement via `tauri-plugin-single-instance`
+- daemon startup status propagated to the tray shell
+- Linux X11 build verified locally with the required GTK/WebKit packages installed
+
+Known limitations in this phase:
+- no settings window yet
+- no recording overlay yet
+- macOS shell path intentionally degrades until main-thread-only daemon startup is refactored
+- Windows shell compiles in code but still needs smoke testing
+
+### Phase 8 -- capture and transcription polish
+
+Purpose: make the Linux X11 daily-driver path reliable enough for real use before building richer UX.
+
+Delivered:
+- corrected default Whisper model artifact and SHA
+- explicit short-dictation Whisper tuning (English, no context, no timestamps, relaxed thresholds)
+- tolerance/clamp for small real-world capture overshoot
+- first-chunk grace and post-release tail in the recorder
+- warmed CPAL capture stream with bounded pre-roll seeding each session
+
+Open questions after this phase:
+- whether one more lightweight capture cleanup is needed before considering a stronger model baseline
+- whether the warmed pre-roll should become configurable instead of hard-coded
+
 ## Forward-looking phases
 
 These phases are locked in order. Each depends on the previous one being stable before starting.
 
 The daemon core is the source of truth. The Tauri 2.x shell wraps it as a tray-first UX surface. The daemon loop, orchestrator, and adapter boundaries do not change; the shell adds visibility and control on top.
 
-### Phase 7 -- Tauri 2.x bootstrap
-
-Purpose: introduce Tauri 2.x as the application shell so the daemon gains its first real tray-first desktop UX.
-
-Deliverables:
-- Tauri 2.x project structure wrapping the existing daemon core
-- The daemon loop runs inside the Tauri `setup()` closure
-- The first tray/menu-bar surface is implemented via Tauri's `tray-icon` API
-- Single-instance enforcement via `tauri-plugin-single-instance`
-- The binary still runs the full pipeline on Linux X11
-- No settings window yet; tray menu starts minimal (status label, quit)
-
-Test focus:
-- Tauri app starts and the daemon loop runs
-- Tray icon appears and reflects idle/recording state
-- Quit action shuts down the daemon loop cleanly
-- Second instance is rejected
-
-### Phase 8 -- tray/menu state bridge
+### Phase 9 -- tray/menu state bridge
 
 Purpose: connect the Tauri tray menu to the daemon core so menu actions produce orchestrator events and state changes update the tray.
 
@@ -101,7 +116,7 @@ Test focus:
 - Menu actions do not block the daemon loop
 - Error state is visible in the tray
 
-### Phase 9 -- settings window
+### Phase 10 -- settings window
 
 Purpose: add a dedicated settings window accessible from the tray menu.
 
@@ -118,7 +133,7 @@ Test focus:
 - Closing the window does not stop the daemon
 - Invalid input is rejected with clear messages
 
-### Phase 10 -- status indicator and recording overlay
+### Phase 11 -- status indicator and recording overlay
 
 Purpose: make the recording state visible beyond the tray icon.
 
@@ -134,7 +149,7 @@ Test focus:
 - Indicator does not block text injection into the target app
 - State transitions are reflected promptly
 
-### Phase 11 -- optional audio cues
+### Phase 12 -- optional audio cues
 
 Purpose: add optional audio feedback for recording start and stop.
 
@@ -150,7 +165,7 @@ Test focus:
 - No audio cue when disabled
 - Audio cue does not interfere with microphone capture
 
-### Phase 12 -- platform parity validation
+### Phase 13 -- platform parity validation
 
 Purpose: validate that macOS and Windows adapters work on real hardware.
 
@@ -167,7 +182,7 @@ Test focus:
 - Adapter failures surface through the same domain error types
 - Orchestrator behavior is identical across platforms
 
-### Phase 13 -- packaging and release hardening
+### Phase 14 -- packaging and release hardening
 
 Purpose: produce installable artifacts and harden the release process.
 
@@ -202,10 +217,11 @@ The phases are ordered so each one depends only on something already stabilized:
 4. Hotkey adapter (depends on orchestrator accepting PttEvent) -- done
 5. Daemon loop (depends on hotkey adapter producing real events) -- done
 6. Structured logging (depends on daemon loop running) -- done
-7. Tauri bootstrap (depends on stable daemon core)
-8. Tray/menu state bridge (depends on Tauri bootstrap)
-9. Settings window (depends on tray/menu bridge)
-10. Status indicator/overlay (depends on tray/menu bridge)
-11. Optional audio cues (depends on status indicator)
-12. Platform parity validation (depends on Tauri shell on Linux)
-13. Packaging (depends on all platforms validated)
+7. Tauri bootstrap (depends on stable daemon core) -- done
+8. Capture and transcription polish (depends on real-world Linux testing) -- done
+9. Tray/menu state bridge (depends on Tauri bootstrap)
+10. Settings window (depends on tray/menu bridge)
+11. Status indicator/overlay (depends on tray/menu bridge)
+12. Optional audio cues (depends on status indicator)
+13. Platform parity validation (depends on stable shell + Linux UX)
+14. Packaging (depends on all platforms validated)
