@@ -1,10 +1,10 @@
-# MVP scope
+# Product scope
 
 ## Product goal
 
-Build a reliable push-to-talk transcription tool that helps with LLM prompting, note capture, article drafting, and general writing without forcing the user into a dedicated editor.
+Build a reliable push-to-talk transcription daemon that helps with LLM prompting, note capture, article drafting, and general writing without forcing the user into a dedicated editor.
 
-The product should feel like a background utility rather than a destination app: hold a shortcut, speak, release, and get text where you were already working.
+The product should feel like a background utility: hold a shortcut, speak, release, and get text where you were already working. The long-term shape is a production tray application with a clean daemon core.
 
 ## Core user flow
 
@@ -15,17 +15,22 @@ The product should feel like a background utility rather than a destination app:
 5. The captured audio is normalized and transcribed.
 6. The final text is inserted into the active app or copied to the clipboard if insertion fails.
 
-## MVP platforms
+## Current state of the flow
 
-- Windows
-- macOS
-- Linux X11
+Steps 3-6 work on Linux X11 via env-driven smoke paths (the binary can record, transcribe, and deliver a single clip). Steps 1-2 require a hotkey adapter and a daemon loop, which do not exist yet. The orchestrator handles all events correctly in tests with fakes.
 
-## Explicit MVP non-goals
+## Target platforms
+
+- **Linux X11** -- daily-driver target, full adapter wiring exists
+- **macOS** -- later parity work (no output adapter, Metal validation pending)
+- **Windows** -- later parity work (no output adapter)
+- **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
+
+## Explicit non-goals
 
 - Linux Wayland support
 - Live partial/streaming transcripts
-- Hosted API transcription (local-first only for MVP)
+- Hosted API transcription (local-first only for now)
 - Multiple simultaneous transcription backends
 - App-specific paste strategies for terminals and niche editors
 - Rich GUI settings surface before the core loop is stable
@@ -33,37 +38,49 @@ The product should feel like a background utility rather than a destination app:
 ## In scope
 
 - One configurable global push-to-talk shortcut
-- One selected microphone with fallback to system default if needed
-- One transcription backend for the first usable build: local-first `whisper-rs`
+- One selected microphone with fallback to system default
+- One transcription backend: local-first `whisper-rs`
 - GPU acceleration as a first-class path where available, with CPU as the required baseline
 - Clipboard fallback when text insertion fails
 - Configuration and control surfaces that are simple and inspectable
 - Clear error reporting for microphone, permission, hotkey, and insertion failures
+- System tray as the primary control surface (after the daemon loop stabilizes)
 
 ## Product principles
 
 ### Reliability over cleverness
 
-The first version should prefer predictable batch transcription on key release over more complex streaming behavior.
+Batch transcription on key release over more complex streaming behavior. Predictable beats fancy.
 
 ### Background-first UX
 
-The tool should integrate into the user's existing workflow rather than forcing a new text surface.
+The tool integrates into the user's existing workflow rather than forcing a new text surface.
 
 ### Recoverable failure modes
 
-If automatic insertion fails, the transcript must still be recoverable, with clipboard fallback as the default safety net.
+If automatic insertion fails, the transcript must still be recoverable. Clipboard fallback is the default safety net.
 
 ### Tight scope
 
-Excluding Wayland and other advanced cases is a deliberate product decision to keep the first version shippable.
+Excluding Wayland and other advanced cases is a deliberate product decision to keep the daemon shippable. The adapter boundaries are designed so these can be added later without reshaping the core.
 
-## MVP acceptance signals
+### Linux-first, then parity
 
-We should consider the MVP ready for code once the implementation can satisfy these outcomes:
+Linux X11 is the reference implementation. macOS and Windows reach parity after the Linux daemon is stable and the tray shell exists. This is not a cross-platform-from-day-one project; it is a Linux daemon that grows platform support over time.
 
-- The push-to-talk state machine is deterministic.
-- The microphone lifecycle is explicit and testable.
-- The transcription boundary can be replaced without changing the daemon orchestration flow.
-- Output insertion failures do not lose the transcript.
-- Platform-specific concerns are isolated behind adapters instead of leaking into the core flow.
+## Acceptance signals for the production daemon
+
+The daemon is ready for daily use when:
+
+- The push-to-talk state machine is deterministic under real input.
+- The hotkey adapter produces correct events from a global shortcut.
+- The daemon loop stays alive across multiple sessions and recovers from failures.
+- Text injection works natively (enigo) with clipboard fallback.
+- Structured logging makes failures diagnosable.
+- The tray icon reflects daemon state and provides basic control.
+
+The daemon is ready for broader distribution when:
+
+- macOS and Windows reach functional parity with Linux X11.
+- Installable artifacts exist for all target platforms.
+- CI catches regressions before merge.

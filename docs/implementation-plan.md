@@ -2,188 +2,199 @@
 
 ## Goal
 
-Implement `ptt-transcriber` in small, testable slices that build on each other without forcing early platform coupling.
+Shape `ptt-transcriber` into a production-grade Linux-first daemon, then a tray application, by replacing tactical bridges with proper adapters in a locked sequence of testable slices.
 
-This plan intentionally starts with behavior and boundaries before infrastructure complexity.
+The project has passed the initial MVP scaffolding phase. The core pipeline (config, state machine, audio, transcription, output, orchestrator) is wired end to end on Linux X11 with fake-based test coverage. The remaining work is production shaping: native injection, real hotkey capture, a long-lived daemon loop, structured logging, a tray shell, platform parity, and packaging.
 
-## Milestone ordering
+## Completed work
 
-### Milestone 0 — docs-first repository
+### Milestone 0 -- docs-first repository
 
-Purpose: freeze scope and architecture before code exists.
+Repository initialized, core planning docs written, scope boundaries explicit.
+
+### Milestone 1 -- workspace bootstrap and domain skeleton
+
+Workspace, binary entrypoint, `ptt-config`, `ptt-core`, `ptt-audio` implemented. Config schema, state machine, recording session boundary, and normalized audio contract all in place.
+
+### Milestone 2 -- push-to-talk state machine
+
+State model with press/release event handling, session lifecycle rules, duplicate press suppression, and failure transitions. Fully tested.
+
+### Milestone 3 -- recording session boundary
+
+Audio capture abstraction, sample collection contract, normalized audio handoff type, and CPAL recorder.
+
+### Milestone 4 -- transcription boundary
+
+`Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting. CPU baseline required and validated on Linux. CUDA and Vulkan validated with explicit build overrides. Metal validation pending on macOS.
+
+### Milestone 5 -- output boundary
+
+`OutputSink` trait, delivery request/outcome model, Linux X11 clipboard adapter (arboard), and Linux X11 native injection via enigo.
+
+### Milestone 6 -- daemon orchestration
+
+App-level orchestrator (`AppOrchestrator<T, S, R>`), runtime bridge (`AppRuntime<T, S>`), output wrapper (`AppOutput<S>`), Linux X11 hotkey adapter, and long-lived daemon loop. All tested with fakes around the main seams.
+
+## Production-shaping phases
+
+These phases are locked in order. Each depends on the previous one being stable before starting.
+
+### Phase 1 -- documentation re-baseline
+
+Purpose: align all docs with the current codebase reality and the production-shaping framing before making more code changes.
 
 Deliverables:
-- repository initialized
-- core planning docs written
-- MVP boundary explicit
+- all docs reflect what exists vs. what is planned
+- no stale "next slice" pointers
+- Linux X11 as the daily-driver target, macOS/Windows as later parity
+- the locked phase sequence is the contract for future work
 
 Exit criteria:
-- no unresolved scope contradictions in docs
-- Wayland excluded consistently
-- CPAL/PipeWire wording corrected consistently
+- docs are internally consistent
+- no claim of features that do not exist (hotkey, tray, cross-platform parity)
+- historical constraints preserved (Wayland excluded, batch on release, local-first, CPU baseline)
 
-### Milestone 1 — workspace bootstrap and domain skeleton
+### Phase 2 -- output boundary redesign for native injection path
 
-Purpose: create the Rust workspace only after the docs are accepted.
+Purpose: prepare the output boundary for native injection by making the adapter surface clean enough that old subprocess logic can be removed without a boundary redesign.
 
-Status: **Done.** Docs scaffold, workspace bootstrap, config, core state machine, and audio boundary slices are implemented and committed locally.
-
-Implemented:
-- binary entrypoint for the daemon (`apps/ptt-transcriber`)
-- library crates: `ptt-config`, `ptt-core`, `ptt-audio`
-- config schema, defaults, validation, and explicit TOML loading
-- push-to-talk state machine with full test coverage
-- recording-session boundary and normalized audio contract
-
-### Milestone 2 — push-to-talk state machine
-
-Purpose: make the core behavior deterministic before touching real audio.
-
-Suggested outputs:
-- explicit state model
-- press/release event handling
-- session lifecycle rules
+Deliverables:
+- `OutputSink` trait reviewed for enigo compatibility
+- delivery request model supports direct injection cleanly
+- error types cover native injection failures (accessibility permissions, focus loss)
+- Linux X11 adapter surface is clean enough that the injection implementation does not leak into the app layer
 
 Test focus:
-- duplicate press suppression
-- release without active recording
-- back-to-back sessions
-- failure transitions
+- trait accepts both direct injection and explicit clipboard-only delivery without changing the orchestrator
+- error surfaces are distinct for injection vs. clipboard failures
 
-### Milestone 3 — recording session boundary
+### Phase 3 -- enigo migration on Linux X11
 
-Purpose: define how the daemon starts and stops microphone capture without mixing device logic into orchestration.
+Purpose: replace the old subprocess bridge with native text injection via enigo.
 
-Suggested outputs:
-- audio capture abstraction
-- sample collection contract
-- normalized audio handoff type
-
-Test focus:
-- lifecycle start/stop behavior
-- empty capture handling
-- format normalization contract
-
-### Milestone 4 — transcription boundary
-
-Purpose: add local-first `whisper-rs` behind a stable, narrow interface with GPU-aware architecture and CPU baseline.
-
-Status: **Mostly implemented.** The repo now includes:
-
-- pure transcription boundary crate
-- feature-gated `whisper-rs` backend
-- local model path configuration and readiness probing
-- managed local model download with temp-file validation
-- GPU-aware configuration and startup capability reporting
-
-Current local validation status:
-
-- ✅ CPU/default path
-- ✅ `ptt-transcription --no-default-features`
-- ✅ `gpu-cuda` on Linux with `CMAKE_CUDA_ARCHITECTURES=86-real`
-- ✅ `gpu-vulkan` on Linux with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
-- ⏳ `gpu-metal` still pending on macOS
-
-Step-by-step:
-
-1. **Transcription trait.** Define a minimal `Transcriber` trait that takes `NormalizedAudio` and returns `Result<Transcript, TranscriptionError>`. Put it in a dedicated transcription crate or similarly narrow module. Keep it small: one method, typed errors, no backend-specific types leaking through. **Done.**
-
-2. **whisper-rs adapter.** Implement the trait against `whisper-rs`. Handle model loading, context creation, and the transcription call path. Map whisper-rs errors into the domain `TranscriptionError` enum. Keep the pure trait boundary free of backend-specific types. **Done.**
-
-3. **Model management and warmup.** Implement model download, local caching (`~/.config/ptt-transcriber/models/`), and startup warmup. The model should be loaded into memory at daemon startup, not on every transcription call. If the model file is missing at startup, the app should begin download and keep transcription unavailable until the model is ready. Log progress and surface download failures clearly. **Done for Linux CPU/CUDA/Vulkan paths.**
-
-4. **GPU-aware configuration and capability selection.** Build for the appropriate acceleration paths per target (CUDA, Metal, Vulkan where supported), then probe at startup which compiled path is actually usable on the current machine. Expose accelerator preference, GPU device selection where supported, and CPU thread count in config. If GPU init fails, fall back to CPU silently with a log entry. CPU must always work; GPU is a performance path, not a functional gate. Config should allow the user to force CPU mode. **Implemented with startup capability reporting; Metal verification still pending.**
-
-5. **CPU fallback verification.** Run the full transcription test suite on CPU-only builds (no GPU feature flags). Verify that every test passes without GPU, that fallback from failed GPU init works, and that representative CPU latency for typical 10-15s push-to-talk clips is measured and documented. **Partially complete.** CPU baseline and Linux GPU build validation are done; Metal/macOS verification and broader runtime fallback evidence remain.
+Deliverables:
+- enigo-based `OutputSink` implementation for Linux X11
+- enigo-based `OutputSink` implementation for Linux X11
+- startup fails clearly if enigo injection cannot initialize in the current X11 session
+- clipboard-only remains an explicit mode
 
 Test focus:
-- valid audio input produces a transcript
-- backend failure maps to typed `TranscriptionError`
-- blank or low-confidence output is handled explicitly
-- model download failure surfaces clearly
-- model cache hit/miss behavior
-- GPU init failure falls back to CPU
-- CPU-only build passes all tests
-- forced CPU mode via config works
+- enigo adapter delivers text without spawning subprocesses
+- enigo adapter delivers text without spawning subprocesses
+- injection failures surface clearly
 
-### Milestone 5 — output boundary
+### Phase 4 -- real hotkey adapter
 
-Purpose: make transcript delivery reliable before full daemon integration.
+Purpose: replace the env-driven smoke paths with a real global hotkey source that feeds `PttEvent` values into the orchestrator.
 
-Status: **In progress.** The repo now includes:
-
-- pure `ptt-output` delivery boundary
-- typed delivery request/outcome/error model
-- Linux X11 clipboard adapter via `arboard`
-- Linux X11 paste adapter via `xdotool`
-- fallback to clipboard-only delivery when paste triggering is unavailable
-
-Current adapter posture:
-
-- `xdotool` is accepted as the short-term Linux X11 bridge for MVP progress
-- the planned follow-up direction is to move toward `enigo` as the native cross-platform delivery adapter once the current X11 step is fully settled
-
-Suggested outputs:
-- output mode abstraction
-- clipboard fallback path
-- typed delivery result model
+Deliverables:
+- `HotkeyAdapter` trait emits `PttEvent::HotkeyPressed` and `PttEvent::HotkeyReleased`
+- Linux X11 implementation via `global-hotkey`
+- hotkey registration at startup with clear failure if the shortcut is taken
+- config-driven shortcut selection
 
 Test focus:
-- insertion success path
-- insertion failure fallback
-- blank transcript no-op behavior
+- fake hotkey adapter produces correct event sequence
+- duplicate press suppression works through the real adapter
+- hotkey registration failure is a startup error, not a runtime surprise
+- release event arrives even if the key is held for a long time
 
-### Milestone 6 — daemon orchestration
+### Phase 5 -- long-lived daemon loop
 
-Purpose: connect hotkey, recording, transcription, and output into a single vertical slice.
+Purpose: replace the run-once-and-exit binary with a proper event loop that stays alive and responds to hotkey events indefinitely.
 
-Suggested outputs:
-- orchestrator wiring
-- platform adapter registration surface
-- structured logging/events
-
-Test focus:
-- full press-to-delivery happy path with fakes
-- transcription failure in the middle of a session
-- delivery fallback without transcript loss
-
-### Milestone 7 — platform verification pass
-
-Purpose: validate the first end-to-end build on the supported MVP platforms.
-
-Suggested outputs:
-- platform smoke-test checklist
-- known limitations list
-- prioritized bug list from manual validation
+Deliverables:
+- main event loop: hotkey events -> orchestrator -> recording -> transcription -> delivery
+- graceful shutdown on SIGINT/SIGTERM
+- error recovery: failed transcription or delivery does not kill the loop
+- startup sequence: config -> model readiness -> hotkey registration -> output adapter -> loop
 
 Test focus:
-- Windows smoke test
-- macOS smoke test
-- Linux X11 smoke test
+- loop processes multiple press/release cycles without state corruption
+- error in one cycle does not prevent the next cycle
+- shutdown is clean (no orphaned recording sessions)
 
-## Implementation slices by dependency
+### Phase 6 -- structured logging and failure UX
 
-These slices are intentionally ordered so each layer depends only on something already stabilized.
+Purpose: make the daemon observable and its failures actionable for users.
 
-1. Config and typed settings
-2. Core state machine
-3. Recording session abstraction
-4. Audio normalization contract
-5. Transcription adapter
-6. Output adapter
-7. Orchestrator
-8. Platform-specific adapters
+Deliverables:
+- structured logging via `tracing` or `log` throughout the pipeline
+- startup banner: execution path (CPU/GPU), model status, hotkey binding, output mode
+- transcription failure: log with enough context to diagnose (audio duration, model path, error)
+- delivery failure: log the fallback path taken
+- user-facing error messages that suggest remediation (check X11/accessibility session, verify model download, inspect audio device availability)
+
+Test focus:
+- log output is parseable and contains required fields
+- startup banner is accurate for CPU-only and GPU builds
+- failure messages do not leak internal implementation details
+
+### Phase 7 -- tray shell
+
+Purpose: add a system tray icon as the primary control surface.
+
+Deliverables:
+- tray icon with status indicator (idle, recording, error)
+- tray menu: start/stop recording, open config, show status, quit
+- tray integration does not block the daemon loop
+- tray works on Linux X11 (likely via `ksni` or `tray-icon`)
+
+Test focus:
+- tray icon appears after daemon startup
+- menu actions produce the correct orchestrator events
+- daemon loop continues running if the tray process crashes
+
+### Phase 8 -- platform parity work
+
+Purpose: bring macOS and Windows up to the same functional level as Linux X11.
+
+Deliverables:
+- macOS: enigo output adapter, accessibility permission handling, Metal GPU validation
+- Windows: enigo output adapter, hotkey adapter, SendInput integration
+- platform-specific smoke tests for each
+
+Test focus:
+- each platform passes its smoke-test checklist
+- adapter failures are platform-specific but surface through the same domain error types
+- orchestrator behavior is identical across platforms (same state machine, same fallback logic)
+
+### Phase 9 -- packaging and release hardening
+
+Purpose: produce installable artifacts and harden the release process.
+
+Deliverables:
+- Linux: AppImage and/or deb package
+- macOS: .dmg or .app bundle
+- Windows: installer or portable binary
+- CI pipeline: build matrix, automated tests, artifact publishing
+- version tagging and changelog
+
+Test focus:
+- installed binary starts and runs without manual setup beyond model download
+- CI catches regressions before merge
+- release artifacts are reproducible
 
 ## Stop/go review points
 
-Before moving between milestones, we should confirm:
+Before moving between phases, confirm:
 
-- the current slice has a clear test story,
-- new behavior did not leak platform concerns into the core domain,
-- the next slice does not require redesigning the previous one.
+- the current phase has a clear test story
+- new behavior did not leak platform concerns into the core domain
+- the next phase does not require redesigning the previous one
+- docs are updated to reflect what was actually delivered
 
-## Next implementation slice
+## Dependency order
 
-The next task is to finish the remaining **Milestone 4 validation gap on macOS/Metal**, then move to **Milestone 5 — output boundary**.
+The phases are ordered so each one depends only on something already stabilized:
 
-The next task is to wire the output boundary into the app-level orchestration layer so completed transcripts can actually be delivered through the configured mode.
+1. Docs re-baseline (no code dependency)
+2. Output boundary redesign (depends on existing output trait)
+3. Enigo migration (depends on clean adapter surface from phase 2)
+4. Hotkey adapter (depends on orchestrator accepting PttEvent, which it already does)
+5. Daemon loop (depends on hotkey adapter producing real events)
+6. Structured logging (depends on daemon loop running)
+7. Tray shell (depends on daemon loop and logging)
+8. Platform parity (depends on Linux X11 being the reference implementation)
+9. Packaging (depends on all platforms working)

@@ -1,65 +1,75 @@
 # ptt-transcriber
 
-`ptt-transcriber` is a docs-first Rust project for a push-to-talk transcription daemon.
+`ptt-transcriber` is a Linux-first push-to-talk transcription daemon, built in Rust.
 
-The intended MVP is a background application for **Windows**, **macOS**, and **Linux X11** that:
-- listens for a global hold-to-record shortcut,
-- captures audio from the selected microphone only while the shortcut is held,
-- transcribes on release,
-- inserts the resulting text into the active app or falls back to the clipboard.
+Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The long-term shape is a production tray application; the current codebase is a useful-daemon foundation with the core pipeline wired end to end on Linux X11.
 
-## Current status
+## What exists now
 
-Docs scaffold, workspace bootstrap, config/core/audio slices, the transcription boundary, the `whisper-rs` backend, model download/readiness, GPU-aware capability reporting, and the first Linux X11 output adapters are implemented and committed locally.
+The workspace contains five library crates and one application binary:
 
-## MVP direction
+- **ptt-config** -- config schema, defaults, TOML loading, validation
+- **ptt-core** -- push-to-talk state machine (`Idle`, `Recording`, `Stopping`, `Transcribing`, `Delivering`, `Error`)
+- **ptt-audio** -- recording session boundary, normalized audio contract, CPAL recorder
+- **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting
+- **ptt-output** -- `OutputSink` trait, delivery request/outcome model, Linux X11 clipboard adapter (arboard) and native enigo injection
 
-- **MVP platforms:** Windows, macOS, Linux X11
-- **Not in MVP:** Wayland support, streaming partial transcripts, hosted API transcription, multi-profile UX, app-specific paste strategies
-- **Initial shape:** background daemon with explicit control/config surfaces and a narrow, testable core loop
-- **Transcription direction:** local-first `whisper-rs` with first-class GPU-aware architecture; CPU baseline is required and must always work; hosted API transcription is not part of the MVP; backend abstraction stays narrow for future optional expansion
+The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, and daemon loop, all tested with fakes where appropriate. On Linux X11, the binary now runs the real capture -> transcribe -> inject loop as a long-lived daemon process.
 
-## Document map
+## What does not exist yet
 
-- [`docs/mvp.md`](docs/mvp.md) — product scope, supported platforms, and non-goals
-- [`docs/architecture.md`](docs/architecture.md) — system structure, runtime flow, and technical decisions
-- [`docs/implementation-plan.md`](docs/implementation-plan.md) — phased implementation order in small testable slices
-- [`docs/testing-strategy.md`](docs/testing-strategy.md) — unit, contract, integration, and manual verification strategy
-- [`docs/README.md`](docs/README.md) — recommended reading order
+- **Hotkey adapter parity** -- only Linux X11 is implemented today
+- **Daemon shell UX** -- the daemon loop exists, but tray/logging/user-facing control surfaces are still missing
+- **Tray shell** -- no system tray integration
+- **Native text injection parity** -- Linux X11 uses enigo; other platforms still need their adapters
+- **macOS/Windows runtime parity** -- only Linux X11 has output and runtime wiring; other platforms have model-readiness checks only
 
-## Planning constraints already locked
+## Target platforms
 
-- Wayland is excluded from the MVP.
-- We are not depending on unreleased CPAL features for the initial build.
-- CPAL is treated as working on PipeWire-based Linux systems today through released compatibility paths; native PipeWire backend support is upstream but unreleased.
+- **Linux X11** -- immediate daily-driver target
+- **macOS** -- later parity work (Metal validation still pending, no output adapter yet)
+- **Windows** -- later parity work (no output adapter yet)
+- **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
 
-## Local development workflow
+## Constraints that still hold
 
-This repo now uses `just` for the common local quality gates:
+- Batch transcription on release, not streaming partials
+- Local-first `whisper-rs` with CPU as the required baseline; GPU is a performance path
+- Hosted API transcription is not in the current scope
+- CPAL is used from the released crate; native PipeWire host support is merged upstream but unreleased
 
-- `just quality` — format check, clippy, tests, and build
-- `just quality-gpu-linux` — no-default-features transcription check plus the validated Linux GPU matrix
+## Local development
 
-The Linux GPU recipes bake in the current known-good local overrides:
+The repo uses `just` for quality gates:
+
+- `just quality` -- format check, clippy, tests, build
+- `just quality-gpu-linux` -- no-default-features transcription check plus the validated Linux GPU matrix
+
+Linux GPU build overrides baked into the recipes:
 
 - CUDA: `CMAKE_CUDA_ARCHITECTURES=86-real`
 - Vulkan: `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
 
-## Next implementation slice
+## Document map
 
-The current remaining validation gap inside Milestone 4 is **Metal/macOS-specific GPU verification**. On this Linux machine, the validated matrix is:
+- [`docs/mvp.md`](docs/mvp.md) -- product scope, supported platforms, and non-goals
+- [`docs/architecture.md`](docs/architecture.md) -- system structure, runtime flow, and technical decisions
+- [`docs/implementation-plan.md`](docs/implementation-plan.md) -- phased implementation order in small testable slices
+- [`docs/testing-strategy.md`](docs/testing-strategy.md) -- unit, contract, integration, and manual verification strategy
+- [`docs/README.md`](docs/README.md) -- recommended reading order
 
-- CPU/default build
-- `ptt-transcription` with `--no-default-features`
-- `gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
-- `gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
+## Next phase
 
-The current output delivery status is:
+The project is entering a production-shaping phase. The locked sequence is:
 
-- pure `ptt-output` boundary implemented
-- Linux X11 clipboard adapter via `arboard`
-- Linux X11 paste adapter via `xdotool`
-- `xdotool` treated as an **optional runtime dependency**; if it is unavailable, delivery falls back to clipboard-only behavior
-- `xdotool` is a current Linux X11 bridge, not the intended long-term cross-platform solution; the expected follow-up direction is to converge on `enigo` as the native cross-platform adapter path once the current X11 milestone work is complete
+1. Documentation re-baseline (this pass)
+2. Output boundary redesign for native injection path
+3. Enigo migration on Linux X11
+4. Real hotkey adapter
+5. Long-lived daemon loop
+6. Structured logging and failure UX
+7. Tray shell
+8. Platform parity work (macOS, Windows)
+9. Packaging and release hardening
 
-After that, the next implementation slice is **app-level output orchestration** and then end-to-end daemon orchestration.
+See [`docs/implementation-plan.md`](docs/implementation-plan.md) for the full breakdown.
