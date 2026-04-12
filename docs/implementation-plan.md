@@ -36,6 +36,14 @@ Audio capture abstraction, sample collection contract, normalized audio handoff 
 
 App-level orchestrator (`AppOrchestrator<T, S, R>`), runtime bridge (`AppRuntime<T, S>`), output wrapper (`AppOutput<S>`), Linux X11 hotkey adapter, and long-lived daemon loop. All tested with fakes around the main seams.
 
+### Phase 1 -- documentation re-baseline
+
+All docs updated to reflect the current codebase. Stale planned-feature markers removed. Linux X11 as the daily-driver target. The locked phase sequence is the contract for future work.
+
+### Phase 2 -- output boundary redesign for native injection path
+
+`OutputSink` trait and `DeliveryMode` enum reviewed and confirmed compatible with enigo. `TextInjectionFailure` extended with a `PermissionDenied` variant (distinct from `Unavailable`) so that X11/accessibility permission failures at injector init time produce an actionable error. `NewConError::NoPermission` from enigo is mapped to `PermissionDenied`; all other init failures map to `Unavailable`. Error surfaces are distinct for injection vs. clipboard failures. The adapter surface does not leak into the app layer. 102 tests passing, zero clippy warnings.
+
 ## Production-shaping phases
 
 These phases are locked in order. Each depends on the previous one being stable before starting.
@@ -57,17 +65,7 @@ Exit criteria:
 
 ### Phase 2 -- output boundary redesign for native injection path
 
-Purpose: prepare the output boundary for native injection by making the adapter surface clean enough that old subprocess logic can be removed without a boundary redesign.
-
-Deliverables:
-- `OutputSink` trait reviewed for enigo compatibility
-- delivery request model supports direct injection cleanly
-- error types cover native injection failures (accessibility permissions, focus loss)
-- Linux X11 adapter surface is clean enough that the injection implementation does not leak into the app layer
-
-Test focus:
-- trait accepts both direct injection and explicit clipboard-only delivery without changing the orchestrator
-- error surfaces are distinct for injection vs. clipboard failures
+Already complete. See completed work section above.
 
 ### Phase 3 -- enigo migration on Linux X11
 
@@ -75,12 +73,10 @@ Purpose: replace the old subprocess bridge with native text injection via enigo.
 
 Deliverables:
 - enigo-based `OutputSink` implementation for Linux X11
-- enigo-based `OutputSink` implementation for Linux X11
 - startup fails clearly if enigo injection cannot initialize in the current X11 session
 - clipboard-only remains an explicit mode
 
 Test focus:
-- enigo adapter delivers text without spawning subprocesses
 - enigo adapter delivers text without spawning subprocesses
 - injection failures surface clearly
 

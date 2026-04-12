@@ -112,14 +112,14 @@ The workspace has tests across all five library crates and the app layer:
 - fallback path preserves the transcript
 - clipboard restore works after delivery
 
-### Hotkey adapter (planned)
+### Hotkey adapter
 
 - fake adapter produces correct press/release event sequence
 - duplicate press suppression works through the real adapter
 - hotkey registration failure is a startup error
 - release event arrives even if the key is held for a long time
 
-### Daemon loop (planned)
+### Daemon loop
 
 - loop processes multiple press/release cycles without state corruption
 - error in one cycle does not prevent the next cycle
@@ -193,7 +193,7 @@ Each supported platform should eventually verify:
 6. transcript is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
-Currently only Linux X11 can run steps 3-7 (via env-driven smoke paths). Steps 1-2 require the hotkey adapter, which does not exist yet.
+Currently only Linux X11 can run all seven steps. macOS and Windows can run steps 3-6 (record, transcribe, deliver) but lack hotkey registration and a live daemon loop.
 
 ## Quality bar for moving forward
 
