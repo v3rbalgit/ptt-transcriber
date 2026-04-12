@@ -125,7 +125,11 @@ fn build_tauri_app(
         .plugin(tauri_plugin_single_instance::init(|_app, args, cwd| {
             tracing::warn!(?args, ?cwd, "blocked second app instance");
         }))
-        .invoke_handler(tauri::generate_handler![settings::load_settings, settings::save_settings])
+        .invoke_handler(tauri::generate_handler![
+            settings::load_settings,
+            settings::save_settings,
+            settings::hide_window
+        ])
         .setup(move |app| {
             setup_tauri_shell(app, config, logging_guard, Arc::clone(&shutdown_for_setup)).map_err(Into::into)
         })

@@ -153,5 +153,15 @@ async function saveSettings(event) {
 
 form.addEventListener('submit', saveSettings);
 reloadButton.addEventListener('click', loadSettings);
-document.getElementById('close-window').addEventListener('click', () => window.close());
+document.getElementById('close-window').addEventListener('click', async () => {
+  if (!invoke) {
+    return;
+  }
+
+  try {
+    await invoke('hide_window');
+  } catch {
+    // Avoid falling back to browser close semantics, which can blank the webview.
+  }
+});
 window.addEventListener('DOMContentLoaded', loadSettings);

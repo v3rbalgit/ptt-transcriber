@@ -79,6 +79,11 @@ pub fn save_settings(settings: SettingsViewModel) -> Result<SaveSettingsResult, 
     })
 }
 
+#[tauri::command]
+pub fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|error| error.to_string())
+}
+
 fn validate_hotkey(shortcut: &str) -> Result<(), SettingsError> {
     HotKey::from_str(shortcut)
         .map(|_| ())

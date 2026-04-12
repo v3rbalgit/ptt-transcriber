@@ -217,8 +217,16 @@
       }
 
       // Close button
-      document.getElementById('close-btn').addEventListener('click', () => {
-        window.close();
+      document.getElementById('close-btn').addEventListener('click', async () => {
+        if (!invoke) {
+          return;
+        }
+
+        try {
+          await invoke('hide_window');
+        } catch (_) {
+          // Ignore and let the user keep interacting rather than blanking the webview.
+        }
       });
     }
 
