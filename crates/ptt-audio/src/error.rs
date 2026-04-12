@@ -27,14 +27,69 @@ pub enum RecordingSessionError {
     EmptyCapture,
 }
 
+/// Errors emitted by the CPAL-backed recorder adapter.
+#[derive(Debug, Error, PartialEq)]
+pub enum CpalRecorderError {
+    #[error("recording is already in progress")]
+    AlreadyRecording,
+    #[error("recording is not active")]
+    NotRecording,
+    #[error("no default input device is available")]
+    NoInputDevice,
+    #[error("failed to query supported input configs: {message}")]
+    SupportedInputConfigs { message: String },
+    #[error("no supported input config is usable: {message}")]
+    UnsupportedInputConfig { message: String },
+    #[error("failed to build input stream: {message}")]
+    BuildStream { message: String },
+    #[error("failed to start input stream: {message}")]
+    PlayStream { message: String },
+    #[error("recording callback failed: {message}")]
+    Capture { message: String },
+    #[error(transparent)]
+    Session(#[from] RecordingSessionError),
+    #[error(transparent)]
+    Normalization(#[from] NormalizationError),
+}
+
+impl CpalRecorderError {
+    pub(crate) fn supported_input_configs(error: impl ToString) -> Self {
+        Self::SupportedInputConfigs {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn unsupported_input_config(error: impl ToString) -> Self {
+        Self::UnsupportedInputConfig {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn build_stream(error: impl ToString) -> Self {
+        Self::BuildStream {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn play_stream(error: impl ToString) -> Self {
+        Self::PlayStream {
+            message: error.to_string(),
+        }
+    }
+
+    pub(crate) fn capture(error: impl ToString) -> Self {
+        Self::Capture {
+            message: error.to_string(),
+        }
+    }
+}
+
 /// Errors emitted while converting captured audio into the canonical backend
 /// contract.
 #[derive(Debug, Error, PartialEq)]
 pub enum NormalizationError {
     #[error(transparent)]
     InvalidData(#[from] AudioDataError),
-    #[error("normalized audio requires sample rate {expected_hz} Hz but got {actual_hz} Hz")]
-    UnsupportedSampleRate { expected_hz: u32, actual_hz: u32 },
     #[error("normalized audio requires channel count {expected_channels} but got {actual_channels}")]
     UnsupportedChannelCount {
         expected_channels: u16,

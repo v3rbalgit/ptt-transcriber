@@ -51,8 +51,7 @@ impl RecordingSession {
             return Err(RecordingSessionError::EmptyCapture);
         }
 
-        validate_sample_layout(self.format, &self.samples)?;
-        Ok(CapturedAudio::new(self.format, self.samples))
+        Ok(CapturedAudio::new_unchecked(self.format, self.samples))
     }
 }
 
@@ -77,10 +76,10 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         session
-            .push_chunk(CapturedChunk::new(format, vec![0.1, 0.2]))
+            .push_chunk(CapturedChunk::try_new(format, vec![0.1, 0.2]).expect("chunk should be valid"))
             .expect("first chunk should append");
         session
-            .push_chunk(CapturedChunk::new(format, vec![0.3, 0.4]))
+            .push_chunk(CapturedChunk::try_new(format, vec![0.3, 0.4]).expect("chunk should be valid"))
             .expect("second chunk should append");
 
         let captured = session.finish().expect("session should finish");
@@ -94,7 +93,7 @@ mod tests {
         let mut session = RecordingSession::new(session_format);
 
         let error = session
-            .push_chunk(CapturedChunk::new(chunk_format, vec![0.1]))
+            .push_chunk(CapturedChunk::try_new(chunk_format, vec![0.1]).expect("chunk should be valid"))
             .expect_err("mismatched chunk should be rejected");
 
         assert_eq!(
@@ -112,7 +111,7 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         let error = session
-            .push_chunk(CapturedChunk::new(format, Vec::new()))
+            .push_chunk(CapturedChunk::new_unchecked(format, Vec::new()))
             .expect_err("empty chunk should be rejected");
 
         assert_eq!(error, RecordingSessionError::InvalidData(AudioDataError::EmptySamples));
@@ -124,7 +123,7 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         let error = session
-            .push_chunk(CapturedChunk::new(format, vec![0.1, 0.2, 0.3]))
+            .push_chunk(CapturedChunk::new_unchecked(format, vec![0.1, 0.2, 0.3]))
             .expect_err("misaligned sample buffer should fail");
 
         assert_eq!(
@@ -141,7 +140,7 @@ mod tests {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
         let mut session = RecordingSession::new(format);
         session
-            .push_chunk(CapturedChunk::new(format, vec![0.0, -0.5, 0.5]))
+            .push_chunk(CapturedChunk::try_new(format, vec![0.0, -0.5, 0.5]).expect("chunk should be valid"))
             .expect("chunk should append");
 
         let captured = session.finish().expect("session should finish");

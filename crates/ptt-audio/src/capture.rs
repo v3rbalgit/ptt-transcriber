@@ -9,10 +9,13 @@ pub struct CapturedChunk {
 }
 
 impl CapturedChunk {
-    /// Creates a chunk that future device adapters can hand to the recording
-    /// session. Structural validation happens at the session boundary so this
-    /// type can stay a lightweight transport container.
-    pub fn new(format: AudioFormat, samples: Vec<f32>) -> Self {
+    /// Creates a structurally valid chunk for the recording session boundary.
+    pub fn try_new(format: AudioFormat, samples: Vec<f32>) -> Result<Self, AudioDataError> {
+        validate_sample_layout(format, &samples)?;
+        Ok(Self { format, samples })
+    }
+
+    pub(crate) fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
         Self { format, samples }
     }
 
@@ -33,8 +36,13 @@ pub struct CapturedAudio {
 }
 
 impl CapturedAudio {
-    /// Creates a raw captured-audio value without normalizing it.
-    pub fn new(format: AudioFormat, samples: Vec<f32>) -> Self {
+    /// Creates a structurally valid raw captured-audio value.
+    pub fn try_new(format: AudioFormat, samples: Vec<f32>) -> Result<Self, AudioDataError> {
+        validate_sample_layout(format, &samples)?;
+        Ok(Self { format, samples })
+    }
+
+    pub(crate) fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
         Self { format, samples }
     }
 
