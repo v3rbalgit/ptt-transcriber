@@ -18,7 +18,6 @@ The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime
 
 ## What does not exist yet
 
-- **Settings window** -- accessible from the tray menu
 - **Visual recording indicator** -- beyond the tray icon
 - **Audio cues** -- optional start/stop sounds
 - **macOS/Windows parity validation** -- adapters exist in code but need real-world smoke testing
@@ -60,13 +59,17 @@ Linux GPU build overrides baked into the recipes:
 
 ## Next phase
 
-The daemon core is complete. The locked sequence is:
+The daemon core is complete, and the current shell now includes:
 
-1. Tray/menu state bridge (menu actions produce orchestrator events)
-2. Settings window (config editing from the tray menu)
-3. Status indicator and recording overlay
-4. Optional audio cues
-5. Platform parity validation (macOS, Windows smoke testing)
-6. Packaging and release hardening
+1. A minimal tray-first Tauri shell with stateful tray icons
+2. Help / About and Open Config Folder tray actions
+3. A minimal settings window with restart-required save flow
+
+The locked next sequence is:
+
+1. Status indicator and recording overlay
+2. Optional audio cues
+3. Platform parity validation (macOS, Windows smoke testing)
+4. Packaging and release hardening
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for the full breakdown.

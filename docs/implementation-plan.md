@@ -73,7 +73,6 @@ Delivered:
 - Linux X11 build verified locally with the required GTK/WebKit packages installed
 
 Known limitations in this phase:
-- no settings window yet
 - no recording overlay yet
 - macOS shell path intentionally degrades until main-thread-only daemon startup is refactored
 - Windows shell compiles in code but still needs smoke testing
@@ -93,13 +92,30 @@ Open questions after this phase:
 - whether one more lightweight capture cleanup is needed before considering a stronger model baseline
 - whether the warmed pre-roll should become configurable instead of hard-coded
 
+### Phase 9 -- shell usability polish
+
+Purpose: make the tray shell feel like a real daily-driver app instead of a raw wrapper.
+
+Delivered:
+- tray icon states for initializing, ready, recording, processing, and error
+- Help / About window with live hotkey display and version text
+- tray actions for Help / About and opening the config folder
+- dedicated settings window launched from the tray menu
+- restart-required settings save flow backed by typed config persistence
+- captured hotkey input in the settings window instead of freeform text entry
+
+Known limitations in this phase:
+- Help / About and Settings are still intentionally lightweight HTML/JS surfaces
+- settings do not hot-reload the daemon; restart is still required
+- advanced settings (model choice, log level, device selection) remain out of scope
+
 ## Forward-looking phases
 
 These phases are locked in order. Each depends on the previous one being stable before starting.
 
 The daemon core is the source of truth. The Tauri 2.x shell wraps it as a tray-first UX surface. The daemon loop, orchestrator, and adapter boundaries do not change; the shell adds visibility and control on top.
 
-### Phase 9 -- tray/menu state bridge
+### Phase 10 -- tray/menu state bridge
 
 Purpose: connect the Tauri tray menu to the daemon core so menu actions produce orchestrator events and state changes update the tray.
 
@@ -115,23 +131,6 @@ Test focus:
 - State transitions update the tray icon and tooltip
 - Menu actions do not block the daemon loop
 - Error state is visible in the tray
-
-### Phase 10 -- settings window
-
-Purpose: add a dedicated settings window accessible from the tray menu.
-
-Deliverables:
-- Settings window opened from tray menu
-- Config fields exposed: hotkey shortcut, output mode, logging mode/level, GPU preference, model selection
-- Changes are written to the TOML config file and take effect on next restart (no live hot-reload in this phase)
-- Window is closable without quitting the daemon
-- Window uses Tauri WebView with a minimal HTML/JS surface
-
-Test focus:
-- Settings window opens and displays current config values
-- Saving settings writes valid TOML to the config file
-- Closing the window does not stop the daemon
-- Invalid input is rejected with clear messages
 
 ### Phase 11 -- status indicator and recording overlay
 
@@ -219,8 +218,8 @@ The phases are ordered so each one depends only on something already stabilized:
 6. Structured logging (depends on daemon loop running) -- done
 7. Tauri bootstrap (depends on stable daemon core) -- done
 8. Capture and transcription polish (depends on real-world Linux testing) -- done
-9. Tray/menu state bridge (depends on Tauri bootstrap)
-10. Settings window (depends on tray/menu bridge)
+9. Shell usability polish (depends on stable Linux shell + capture path) -- done
+10. Tray/menu state bridge (depends on shell polish)
 11. Status indicator/overlay (depends on tray/menu bridge)
 12. Optional audio cues (depends on status indicator)
 13. Platform parity validation (depends on stable shell + Linux UX)

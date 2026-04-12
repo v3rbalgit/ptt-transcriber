@@ -215,6 +215,7 @@ Current smoke checks:
 - tray icon appears after daemon startup
 - clicking the tray icon shows the menu
 - tray menu shows startup state and quit action
+- tray icon changes across startup/recording/processing/error states
 - quit action exits cleanly
 - second instance is rejected
 
@@ -253,8 +254,10 @@ Manual smoke checks:
 
 - settings window opens from tray menu
 - current config values are displayed correctly
+- captured hotkey input records the intended shortcut
 - saving settings persists across daemon restarts
 - closing the settings window does not stop the daemon
+- Help / About shows the current configured hotkey
 
 ### Platform smoke-test checklist (for parity validation)
 
