@@ -18,7 +18,7 @@ ptt-config = { path = "../../crates/ptt-config" }
 ptt-core = { path = "../../crates/ptt-core" }
 ptt-output = { path = "../../crates/ptt-output" }
 ptt-transcription = { path = "../../crates/ptt-transcription" }
-signal-hook = "0.3.17"
+signal-hook = "0.4.4"
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
