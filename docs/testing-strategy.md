@@ -47,11 +47,11 @@ The goal is orchestration confidence, not device realism.
 Real OS integration must be validated manually at the edge because global hotkeys, microphone permissions, and text insertion depend on the runtime environment.
 
 Current smoke-test target:
-- **Linux X11** -- the only platform with full adapter wiring
+- **Linux X11** -- the reference platform with full end-to-end validation
 
-Later targets (not yet testable):
-- macOS (no output adapter, Metal validation pending)
-- Windows (no output adapter)
+Platforms with adapter code but no smoke-test validation yet:
+- macOS (hotkey, output, runtime builder exist; not tested on real hardware)
+- Windows (hotkey, output, runtime builder exist; not tested on real hardware)
 
 ## Test matrix by component
 
@@ -65,7 +65,9 @@ Later targets (not yet testable):
 | Orchestrator | Yes | Yes | Yes | Yes |
 | Hotkey adapter | Yes | Yes | Yes | Yes |
 | Daemon loop | Limited | Yes | Yes | Yes |
-| Tray shell | No | No | Limited | Yes |
+| Tray shell | Yes | Yes | Yes | Yes |
+| Settings window | Limited | Yes | Yes | Yes |
+| Recording indicator | Limited | Yes | Yes | Yes |
 
 ## Current test coverage
 
@@ -193,7 +195,79 @@ Each supported platform should eventually verify:
 6. transcript is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
-Currently only Linux X11 can run all seven steps. macOS and Windows can run steps 3-6 (record, transcribe, deliver) but lack hotkey registration and a live daemon loop.
+Currently only Linux X11 can run all seven steps. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
+
+## UX layer verification (upcoming Tauri shell phases)
+
+The Tauri 2.x shell adds a UI surface on top of the daemon core. The testing strategy for the shell layers follows the same pattern: contract tests with fakes for the bridge logic, integration tests for the wiring, and manual smoke checks for platform-specific behavior.
+
+### Tray and menu actions
+
+Contract tests verify that menu actions produce the correct orchestrator events:
+
+- "start recording" menu item sends `PttEvent::HotkeyPressed`
+- "stop recording" menu item sends `PttEvent::HotkeyReleased`
+- "quit" menu item sets the shutdown flag
+- menu actions produce the same orchestrator outcomes as real hotkey events
+
+Manual smoke checks:
+
+- tray icon appears after daemon startup
+- clicking the tray icon shows the menu
+- menu items are enabled/disabled based on current state
+- daemon loop continues running if the tray process crashes
+
+### State-to-indicator mapping
+
+Contract tests verify the mapping from daemon runtime status to the visual indicator:
+
+- `Idle` maps to idle icon/tooltip
+- `Recording` maps to recording icon/tooltip
+- `Transcribing` maps to transcribing indicator
+- `Delivering` maps to delivering indicator
+- `Error` maps to error indicator
+
+The pure `ptt-core::PttState` still only models `Idle` and `Recording`. The richer UI-facing phases come from the app/runtime layer rather than the core state machine crate.
+
+Manual smoke checks:
+
+- indicator appears promptly on recording start
+- indicator disappears on recording end
+- indicator does not steal focus or interfere with text injection
+
+### Settings sync
+
+Contract tests verify that settings changes are written to the config file:
+
+- saving settings writes valid TOML
+- invalid input is rejected before writing
+- config file round-trips correctly
+
+Manual smoke checks:
+
+- settings window opens from tray menu
+- current config values are displayed correctly
+- saving settings persists across daemon restarts
+- closing the settings window does not stop the daemon
+
+### Platform smoke-test checklist (for parity validation)
+
+When macOS and Windows reach the smoke-test phase, each platform verifies the same seven steps:
+
+1. daemon starts cleanly
+2. hotkey registers successfully
+3. recording begins on press
+4. recording ends on release
+5. transcript is produced for a short spoken sample
+6. transcript is delivered into a target app
+7. delivery fallback works when direct insertion fails
+
+Plus platform-specific checks:
+
+- macOS: accessibility permission prompt appears and is handled
+- macOS: Metal GPU path produces correct transcripts
+- Windows: CUDA/Vulkan GPU paths produce correct transcripts
+- All: tray icon appears and menu actions work
 
 ## Quality bar for moving forward
 

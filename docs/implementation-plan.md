@@ -2,9 +2,9 @@
 
 ## Goal
 
-Shape `ptt-transcriber` into a production-grade Linux-first daemon, then a tray application, by replacing tactical bridges with proper adapters in a locked sequence of testable slices.
+Shape `ptt-transcriber` into a production-grade tray-first application by adding a Tauri 2.x shell around the existing daemon core, then validating platform parity and shipping installable artifacts.
 
-The project has passed the initial MVP scaffolding phase. The core pipeline (config, state machine, audio, transcription, output, orchestrator) is wired end to end on Linux X11 with fake-based test coverage. The remaining work is production shaping: native injection, real hotkey capture, a long-lived daemon loop, structured logging, a tray shell, platform parity, and packaging.
+The daemon core is complete: config, state machine, audio, transcription, output, orchestrator, daemon loop, structured logging, and hotkey adapters all exist and run end-to-end on Linux X11. The remaining work is the Tauri shell, platform parity validation, and release hardening.
 
 ## Completed work
 
@@ -44,119 +44,130 @@ All docs updated to reflect the current codebase. Stale planned-feature markers 
 
 `OutputSink` trait and `DeliveryMode` enum reviewed and confirmed compatible with enigo. `TextInjectionFailure` extended with a `PermissionDenied` variant (distinct from `Unavailable`) so that X11/accessibility permission failures at injector init time produce an actionable error. `NewConError::NoPermission` from enigo is mapped to `PermissionDenied`; all other init failures map to `Unavailable`. Error surfaces are distinct for injection vs. clipboard failures. The adapter surface does not leak into the app layer. 102 tests passing, zero clippy warnings.
 
-## Production-shaping phases
-
-These phases are locked in order. Each depends on the previous one being stable before starting.
-
-### Phase 1 -- documentation re-baseline
-
-Purpose: align all docs with the current codebase reality and the production-shaping framing before making more code changes.
-
-Deliverables:
-- all docs reflect what exists vs. what is planned
-- no stale "next slice" pointers
-- Linux X11 as the daily-driver target, macOS/Windows as later parity
-- the locked phase sequence is the contract for future work
-
-Exit criteria:
-- docs are internally consistent
-- no claim of features that do not exist (hotkey, tray, cross-platform parity)
-- historical constraints preserved (Wayland excluded, batch on release, local-first, CPU baseline)
-
-### Phase 2 -- output boundary redesign for native injection path
-
-Already complete. See completed work section above.
-
 ### Phase 3 -- enigo migration on Linux X11
 
-Purpose: replace the old subprocess bridge with native text injection via enigo.
-
-Deliverables:
-- enigo-based `OutputSink` implementation for Linux X11
-- startup fails clearly if enigo injection cannot initialize in the current X11 session
-- clipboard-only remains an explicit mode
-
-Test focus:
-- enigo adapter delivers text without spawning subprocesses
-- injection failures surface clearly
+Replaced the old subprocess bridge with native text injection via enigo. Startup fails clearly if enigo injection cannot initialize in the current X11 session. Clipboard-only remains an explicit mode.
 
 ### Phase 4 -- real hotkey adapter
 
-Purpose: replace the env-driven smoke paths with a real global hotkey source that feeds `PttEvent` values into the orchestrator.
-
-Deliverables:
-- `HotkeyAdapter` trait emits `PttEvent::HotkeyPressed` and `PttEvent::HotkeyReleased`
-- Linux X11 implementation via `global-hotkey`
-- hotkey registration at startup with clear failure if the shortcut is taken
-- config-driven shortcut selection
-
-Test focus:
-- fake hotkey adapter produces correct event sequence
-- duplicate press suppression works through the real adapter
-- hotkey registration failure is a startup error, not a runtime surprise
-- release event arrives even if the key is held for a long time
+`HotkeyAdapter` trait emits `PttEvent::HotkeyPressed` and `PttEvent::HotkeyReleased`. Linux X11 implementation via `global-hotkey` with X11 session validation. macOS and Windows implementations via `global-hotkey` (code exists, not yet smoke-tested). Hotkey registration at startup with clear failure if the shortcut is taken. Config-driven shortcut selection.
 
 ### Phase 5 -- long-lived daemon loop
 
-Purpose: replace the run-once-and-exit binary with a proper event loop that stays alive and responds to hotkey events indefinitely.
-
-Deliverables:
-- main event loop: hotkey events -> orchestrator -> recording -> transcription -> delivery
-- graceful shutdown on SIGINT/SIGTERM
-- error recovery: failed transcription or delivery does not kill the loop
-- startup sequence: config -> model readiness -> hotkey registration -> output adapter -> loop
-
-Test focus:
-- loop processes multiple press/release cycles without state corruption
-- error in one cycle does not prevent the next cycle
-- shutdown is clean (no orphaned recording sessions)
+Main event loop: hotkey events -> orchestrator -> recording -> transcription -> delivery. Graceful shutdown on SIGINT/SIGTERM via `signal-hook`. Error recovery: failed transcription or delivery does not kill the loop. Startup sequence: config -> logging -> model readiness -> hotkey registration -> output adapter -> tray -> loop.
 
 ### Phase 6 -- structured logging and failure UX
 
-Purpose: make the daemon observable and its failures actionable for users.
+Structured logging via `tracing` throughout the pipeline. Three modes: console, dual (console + rolling file), and off. Startup banner: execution path (CPU/GPU), model status, hotkey binding, output mode. Transcription failure: log with enough context to diagnose (audio duration, model path, error). Delivery failure: log the fallback path taken. User-facing error messages that suggest remediation.
+
+## Forward-looking phases
+
+These phases are locked in order. Each depends on the previous one being stable before starting.
+
+The daemon core is the source of truth. The Tauri 2.x shell wraps it as a tray-first UX surface. The daemon loop, orchestrator, and adapter boundaries do not change; the shell adds visibility and control on top.
+
+### Phase 7 -- Tauri 2.x bootstrap
+
+Purpose: introduce Tauri 2.x as the application shell so the daemon gains its first real tray-first desktop UX.
 
 Deliverables:
-- structured logging via `tracing` or `log` throughout the pipeline
-- startup banner: execution path (CPU/GPU), model status, hotkey binding, output mode
-- transcription failure: log with enough context to diagnose (audio duration, model path, error)
-- delivery failure: log the fallback path taken
-- user-facing error messages that suggest remediation (check X11/accessibility session, verify model download, inspect audio device availability)
+- Tauri 2.x project structure wrapping the existing daemon core
+- The daemon loop runs inside the Tauri `setup()` closure
+- The first tray/menu-bar surface is implemented via Tauri's `tray-icon` API
+- Single-instance enforcement via `tauri-plugin-single-instance`
+- The binary still runs the full pipeline on Linux X11
+- No settings window yet; tray menu starts minimal (status label, quit)
 
 Test focus:
-- log output is parseable and contains required fields
-- startup banner is accurate for CPU-only and GPU builds
-- failure messages do not leak internal implementation details
+- Tauri app starts and the daemon loop runs
+- Tray icon appears and reflects idle/recording state
+- Quit action shuts down the daemon loop cleanly
+- Second instance is rejected
 
-### Phase 7 -- tray shell
+### Phase 8 -- tray/menu state bridge
 
-Purpose: add a system tray icon as the primary control surface.
+Purpose: connect the Tauri tray menu to the daemon core so menu actions produce orchestrator events and state changes update the tray.
 
 Deliverables:
-- tray icon with status indicator (idle, recording, error)
-- tray menu: start/stop recording, open config, show status, quit
-- tray integration does not block the daemon loop
-- tray works on Linux X11 (likely via `ksni` or `tray-icon`)
+- Tray menu items: status indicator, start/stop recording toggle, quit
+- State-to-indicator mapping: idle, recording, transcribing, error
+- Menu actions send events to the orchestrator (same `PttEvent` types as hotkey)
+- Tray tooltip updates with current state
+- The hotkey path and the tray menu path produce identical orchestrator outcomes
 
 Test focus:
-- tray icon appears after daemon startup
-- menu actions produce the correct orchestrator events
-- daemon loop continues running if the tray process crashes
+- Menu "start recording" produces the same orchestrator outcome as a hotkey press
+- State transitions update the tray icon and tooltip
+- Menu actions do not block the daemon loop
+- Error state is visible in the tray
 
-### Phase 8 -- platform parity work
+### Phase 9 -- settings window
 
-Purpose: bring macOS and Windows up to the same functional level as Linux X11.
+Purpose: add a dedicated settings window accessible from the tray menu.
 
 Deliverables:
-- macOS: enigo output adapter, accessibility permission handling, Metal GPU validation
-- Windows: enigo output adapter, hotkey adapter, SendInput integration
-- platform-specific smoke tests for each
+- Settings window opened from tray menu
+- Config fields exposed: hotkey shortcut, output mode, logging mode/level, GPU preference, model selection
+- Changes are written to the TOML config file and take effect on next restart (no live hot-reload in this phase)
+- Window is closable without quitting the daemon
+- Window uses Tauri WebView with a minimal HTML/JS surface
 
 Test focus:
-- each platform passes its smoke-test checklist
-- adapter failures are platform-specific but surface through the same domain error types
-- orchestrator behavior is identical across platforms (same state machine, same fallback logic)
+- Settings window opens and displays current config values
+- Saving settings writes valid TOML to the config file
+- Closing the window does not stop the daemon
+- Invalid input is rejected with clear messages
 
-### Phase 9 -- packaging and release hardening
+### Phase 10 -- status indicator and recording overlay
+
+Purpose: make the recording state visible beyond the tray icon.
+
+Deliverables:
+- Visual recording indicator: a small always-on-top floating overlay or tray icon pulse during recording
+- State-to-indicator mapping covers: idle, recording, transcribing, delivering, error
+- Indicator appears on recording start and disappears on recording end
+- Indicator does not steal focus or interfere with text injection
+
+Test focus:
+- Indicator appears when recording starts
+- Indicator disappears when recording ends
+- Indicator does not block text injection into the target app
+- State transitions are reflected promptly
+
+### Phase 11 -- optional audio cues
+
+Purpose: add optional audio feedback for recording start and stop.
+
+Deliverables:
+- Short beep or tone on recording start
+- Short beep or tone on recording stop
+- Audio cues are off by default; enabled via config or settings window
+- Audio cues use a minimal sound backend (e.g., `rodio` or system bell)
+
+Test focus:
+- Audio cue plays on recording start when enabled
+- Audio cue plays on recording stop when enabled
+- No audio cue when disabled
+- Audio cue does not interfere with microphone capture
+
+### Phase 12 -- platform parity validation
+
+Purpose: validate that macOS and Windows adapters work on real hardware.
+
+Deliverables:
+- macOS: smoke-test the full pipeline (hotkey, recording, transcription, output, tray)
+- macOS: validate Metal GPU path
+- macOS: verify accessibility permission handling
+- Windows: smoke-test the full pipeline (hotkey, recording, transcription, output, tray)
+- Windows: verify CUDA/Vulkan GPU paths
+- Document any platform-specific workarounds or known issues
+
+Test focus:
+- Each platform passes its smoke-test checklist (7 steps from testing-strategy.md)
+- Adapter failures surface through the same domain error types
+- Orchestrator behavior is identical across platforms
+
+### Phase 13 -- packaging and release hardening
 
 Purpose: produce installable artifacts and harden the release process.
 
@@ -165,12 +176,12 @@ Deliverables:
 - macOS: .dmg or .app bundle
 - Windows: installer or portable binary
 - CI pipeline: build matrix, automated tests, artifact publishing
-- version tagging and changelog
+- Version tagging and changelog
 
 Test focus:
-- installed binary starts and runs without manual setup beyond model download
+- Installed binary starts and runs without manual setup beyond model download
 - CI catches regressions before merge
-- release artifacts are reproducible
+- Release artifacts are reproducible
 
 ## Stop/go review points
 
@@ -185,12 +196,16 @@ Before moving between phases, confirm:
 
 The phases are ordered so each one depends only on something already stabilized:
 
-1. Docs re-baseline (no code dependency)
-2. Output boundary redesign (depends on existing output trait)
-3. Enigo migration (depends on clean adapter surface from phase 2)
-4. Hotkey adapter (depends on orchestrator accepting PttEvent, which it already does)
-5. Daemon loop (depends on hotkey adapter producing real events)
-6. Structured logging (depends on daemon loop running)
-7. Tray shell (depends on daemon loop and logging)
-8. Platform parity (depends on Linux X11 being the reference implementation)
-9. Packaging (depends on all platforms working)
+1. Docs re-baseline (no code dependency) -- done
+2. Output boundary redesign (depends on existing output trait) -- done
+3. Enigo migration (depends on clean adapter surface from phase 2) -- done
+4. Hotkey adapter (depends on orchestrator accepting PttEvent) -- done
+5. Daemon loop (depends on hotkey adapter producing real events) -- done
+6. Structured logging (depends on daemon loop running) -- done
+7. Tauri bootstrap (depends on stable daemon core)
+8. Tray/menu state bridge (depends on Tauri bootstrap)
+9. Settings window (depends on tray/menu bridge)
+10. Status indicator/overlay (depends on tray/menu bridge)
+11. Optional audio cues (depends on status indicator)
+12. Platform parity validation (depends on Tauri shell on Linux)
+13. Packaging (depends on all platforms validated)
