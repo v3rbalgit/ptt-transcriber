@@ -2,33 +2,34 @@
 
 `ptt-transcriber` is a Linux-first push-to-talk transcription daemon, built in Rust.
 
-Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The long-term shape is a production tray application; the current codebase is a useful-daemon foundation with the core pipeline wired end to end on Linux X11.
+Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The daemon core is complete; the next phase wraps it in a Tauri 2.x tray-first shell.
 
 ## What exists now
 
 The workspace contains five library crates and one application binary:
 
 - **ptt-config** -- config schema, defaults, TOML loading, validation
-- **ptt-core** -- push-to-talk state machine (`Idle`, `Recording`, `Stopping`, `Transcribing`, `Delivering`, `Error`)
+- **ptt-core** -- minimal push-to-talk state machine (`Idle`, `Recording`)
 - **ptt-audio** -- recording session boundary, normalized audio contract, CPAL recorder
 - **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting
-- **ptt-output** -- `OutputSink` trait, delivery request/outcome model, Linux X11 clipboard adapter (arboard) and native enigo injection
+- **ptt-output** -- `OutputSink` trait, delivery request/outcome model, platform adapters (enigo injection + arboard clipboard)
 
-The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, and daemon loop, all tested with fakes where appropriate. On Linux X11, the binary now runs the real capture -> transcribe -> inject loop as a long-lived daemon process.
+The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, structured logging, and daemon loop. On Linux X11, the binary runs the full capture -> transcribe -> inject loop as a long-lived daemon. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
 
 ## What does not exist yet
 
-- **Hotkey adapter parity** -- only Linux X11 is implemented today
-- **Daemon shell UX** -- the daemon loop exists, but tray/logging/user-facing control surfaces are still missing
-- **Tray shell** -- no system tray integration
-- **Native text injection parity** -- Linux X11 uses enigo; other platforms still need their adapters
-- **macOS/Windows runtime parity** -- only Linux X11 has output and runtime wiring; other platforms have model-readiness checks only
+- **Tauri 2.x shell** -- the next phase; adds a tray-first desktop shell around the daemon core
+- **Settings window** -- accessible from the tray menu
+- **Visual recording indicator** -- beyond the tray icon
+- **Audio cues** -- optional start/stop sounds
+- **macOS/Windows parity validation** -- adapters exist in code but need real-world smoke testing
+- **Installable artifacts** -- AppImage, .dmg, Windows installer
 
 ## Target platforms
 
-- **Linux X11** -- immediate daily-driver target
-- **macOS** -- later parity work (Metal validation still pending, no output adapter yet)
-- **Windows** -- later parity work (no output adapter yet)
+- **Linux X11** -- daily-driver target, full end-to-end pipeline running
+- **macOS** -- adapter code exists; not yet smoke-tested on real hardware
+- **Windows** -- adapter code exists; not yet smoke-tested on real hardware
 - **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
 
 ## Constraints that still hold
@@ -60,16 +61,14 @@ Linux GPU build overrides baked into the recipes:
 
 ## Next phase
 
-The project is entering a production-shaping phase. The locked sequence is:
+The daemon core is complete. The locked sequence is:
 
-1. Documentation re-baseline (this pass)
-2. Output boundary redesign for native injection path
-3. Enigo migration on Linux X11
-4. Real hotkey adapter
-5. Long-lived daemon loop
-6. Structured logging and failure UX
-7. Tray shell
-8. Platform parity work (macOS, Windows)
-9. Packaging and release hardening
+1. Tauri 2.x bootstrap (replace bare binary with tray-first Tauri app)
+2. Tray/menu state bridge (menu actions produce orchestrator events)
+3. Settings window (config editing from the tray menu)
+4. Status indicator and recording overlay
+5. Optional audio cues
+6. Platform parity validation (macOS, Windows smoke testing)
+7. Packaging and release hardening
 
 See [`docs/implementation-plan.md`](docs/implementation-plan.md) for the full breakdown.

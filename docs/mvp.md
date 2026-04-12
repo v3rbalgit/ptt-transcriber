@@ -13,17 +13,21 @@ The product should feel like a background utility: hold a shortcut, speak, relea
 3. Audio capture starts from the selected microphone.
 4. Audio capture stops when the user releases the shortcut.
 5. The captured audio is normalized and transcribed.
-6. The final text is inserted into the active app or copied to the clipboard if insertion fails.
+6. The final text is inserted into the active app or copied to the clipboard if injection fails.
 
 ## Current state of the flow
 
 All six steps work on Linux X11. The daemon starts, registers a global hotkey via `global-hotkey`, drives the push-to-talk state machine, records audio with CPAL, transcribes with `whisper-rs`, and delivers text via enigo (native injection) or arboard (clipboard-only mode). The full pipeline is tested with fakes around every adapter seam and runs end-to-end in the binary.
 
+The daemon loop stays alive across multiple sessions, recovers from per-cycle failures, and shuts down cleanly on SIGINT/SIGTERM. Structured logging (`tracing`) reports startup configuration, execution path, and per-cycle outcomes. The next UX phase adds a tray-first desktop shell so the daemon has a visible control surface.
+
+macOS and Windows have hotkey adapters, output adapters, and runtime builders in code, but they have not been smoke-tested on real hardware yet. They compile and pass unit tests, not end-to-end validation.
+
 ## Target platforms
 
-- **Linux X11** -- daily-driver target, full adapter wiring exists (hotkey, recording, transcription, output, daemon loop)
-- **macOS** -- later parity work (no output adapter, Metal validation pending)
-- **Windows** -- later parity work (no output adapter)
+- **Linux X11** -- daily-driver target, full adapter wiring exists and runs end-to-end
+- **macOS** -- code exists (hotkey, output, runtime builder); not yet smoke-tested on real hardware
+- **Windows** -- code exists (hotkey, output, runtime builder); not yet smoke-tested on real hardware
 - **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
 
 ## Explicit non-goals
@@ -33,7 +37,6 @@ All six steps work on Linux X11. The daemon starts, registers a global hotkey vi
 - Hosted API transcription (local-first only for now)
 - Multiple simultaneous transcription backends
 - App-specific paste strategies for terminals and niche editors
-- Rich GUI settings surface before the core loop is stable
 
 ## In scope
 
@@ -41,10 +44,10 @@ All six steps work on Linux X11. The daemon starts, registers a global hotkey vi
 - One selected microphone with fallback to system default
 - One transcription backend: local-first `whisper-rs`
 - GPU acceleration as a first-class path where available, with CPU as the required baseline
-- Clipboard fallback when text insertion fails
+- Clipboard fallback when text injection fails
 - Configuration and control surfaces that are simple and inspectable
 - Clear error reporting for microphone, permission, hotkey, and insertion failures
-- System tray as the primary control surface (after the daemon loop stabilizes)
+- System tray as the primary control surface once the desktop shell lands
 
 ## Product principles
 
@@ -75,8 +78,8 @@ The daemon is ready for daily use when:
 - The push-to-talk state machine is deterministic under real input. ✅
 - The hotkey adapter produces correct events from a global shortcut. ✅
 - The daemon loop stays alive across multiple sessions and recovers from failures. ✅
-- Text injection works natively (enigo) with clipboard fallback. ✅ (injection works; clipboard fallback is a planned next step)
-- Structured logging makes failures diagnosable.
+- Text injection works natively (enigo) with clipboard fallback. ✅
+- Structured logging makes failures diagnosable. ✅
 - The tray icon reflects daemon state and provides basic control.
 
 The daemon is ready for broader distribution when:
