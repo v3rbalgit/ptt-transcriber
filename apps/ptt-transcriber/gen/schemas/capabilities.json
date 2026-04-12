@@ -1,0 +1,1 @@
+{"main-capability":{"identifier":"main-capability","description":"Capability set for the hidden main window in the tray-first shell.","local":true,"windows":["main"],"permissions":["core:default"]}}

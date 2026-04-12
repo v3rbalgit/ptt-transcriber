@@ -3,12 +3,16 @@ name = "ptt-transcriber"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
 
 [features]
 default = []
 gpu-cuda = ["ptt-transcription/gpu-cuda"]
 gpu-metal = ["ptt-transcription/gpu-metal"]
 gpu-vulkan = ["ptt-transcription/gpu-vulkan"]
+
+[build-dependencies]
+tauri-build = { version = "2.5.6", features = [] }
 
 [dependencies]
 crossbeam-channel = "0.5.15"
@@ -18,7 +22,8 @@ ptt-config = { path = "../../crates/ptt-config" }
 ptt-core = { path = "../../crates/ptt-core" }
 ptt-output = { path = "../../crates/ptt-output" }
 ptt-transcription = { path = "../../crates/ptt-transcription" }
-signal-hook = "0.4.4"
+tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

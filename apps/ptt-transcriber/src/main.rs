@@ -4,12 +4,11 @@ mod orchestrator;
 mod output;
 mod runtime;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ptt_audio::CpalRecorder;
+use ptt_audio::{CpalRecorder, CpalRecorderError};
 use ptt_config::{AppConfig, LoggingConfig, LoggingMode, default_config_path, load_or_default};
 use ptt_core::PttEvent;
 use ptt_output::{DeliveryMethod, OutputError};
@@ -17,8 +16,14 @@ use ptt_transcription::{
     BackendCapabilityReport, EffectiveExecution, ModelReadiness, TranscriptionError, WhisperModelManager,
     WhisperTranscriber,
 };
-use signal_hook::consts::signal::{SIGINT, SIGTERM};
+use tauri::{
+    Manager,
+    menu::{Menu, MenuItem},
+    tray::{TrayIcon, TrayIconBuilder},
+};
 use thiserror::Error;
+
+const TRAY_ID: &str = "main-tray";
 
 #[derive(Debug, Error)]
 enum AppError {
@@ -33,14 +38,20 @@ enum StartupError {
     #[error(transparent)]
     Hotkey(#[from] hotkey::HotkeyError),
     #[error(transparent)]
+    Recorder(#[from] CpalRecorderError),
+    #[error(transparent)]
     Output(#[from] OutputError),
     #[error(transparent)]
     Transcription(#[from] TranscriptionError),
-    #[error("failed to register shutdown signal handler")]
-    SignalRegistration {
-        #[source]
-        source: std::io::Error,
-    },
+    #[error("failed to create startup runtime: {0}")]
+    RuntimeInit(std::io::Error),
+    #[error(transparent)]
+    Tauri(#[from] tauri::Error),
+    #[error("default tray icon is missing from the tauri bundle configuration")]
+    MissingTrayIcon,
+    #[error("{0}")]
+    #[cfg(target_os = "macos")]
+    UnsupportedPlatform(String),
 }
 
 #[derive(Debug, Error)]
@@ -74,7 +85,7 @@ fn main() {
     };
 
     let logging_mode = config.logging.mode;
-    let _logging_guard = match logging::init_logging(&config.logging) {
+    let logging_guard = match logging::init_logging(&config.logging) {
         Ok(guard) => guard,
         Err(error) => {
             eprintln!("ptt-transcriber failed to initialize logging: {error}");
@@ -85,7 +96,12 @@ fn main() {
     log_logging_configuration(&config.logging);
     log_config_source(&config_source);
 
-    if let Err(error) = run(config) {
+    // The shutdown flag is set by the Tauri RunEvent::ExitRequested handler so
+    // the background daemon thread can drain cleanly before the process exits.
+    let shutdown = Arc::new(AtomicBool::new(false));
+
+    let run_result = build_tauri_app(config, logging_guard, Arc::clone(&shutdown));
+    if let Err(error) = run_result {
         match logging_mode {
             LoggingMode::Off => eprintln!("ptt-transcriber failed: {error}"),
             _ => tracing::error!(%error, "ptt-transcriber failed"),
@@ -93,97 +109,224 @@ fn main() {
     }
 }
 
-enum ConfigSource {
-    File(PathBuf),
-    Defaults(PathBuf),
-}
+fn build_tauri_app(
+    config: AppConfig,
+    logging_guard: logging::LoggingGuard,
+    shutdown: Arc<AtomicBool>,
+) -> Result<(), AppError> {
+    let shutdown_for_setup = Arc::clone(&shutdown);
+    let shutdown_for_events = Arc::clone(&shutdown);
 
-fn log_config_source(source: &ConfigSource) {
-    match source {
-        ConfigSource::File(path) => tracing::info!(path = %path.display(), "loading config from file"),
-        ConfigSource::Defaults(path) => {
-            tracing::info!(path = %path.display(), "config file not found, using defaults")
-        }
-    }
-}
-
-fn log_logging_configuration(config: &LoggingConfig) {
-    match config.mode {
-        LoggingMode::Console => {
-            tracing::info!(mode = "console", level = %config.level, "logging initialized")
-        }
-        LoggingMode::Dual => {
-            if let Some(path) = config.resolved_log_path() {
-                tracing::info!(mode = "dual", level = %config.level, path = %path.display(), "logging initialized");
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|_app, args, cwd| {
+            tracing::warn!(?args, ?cwd, "blocked second app instance");
+        }))
+        .setup(move |app| {
+            setup_tauri_shell(app, config, logging_guard, Arc::clone(&shutdown_for_setup)).map_err(Into::into)
+        })
+        .on_window_event(|_window, event| {
+            // Prevent the default close-window behaviour from exiting the
+            // process; the tray Quit item is the only intentional exit path.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
             }
+        })
+        .build(tauri::generate_context!())
+        .map_err(StartupError::from)?;
+
+    app.run(move |_app_handle, event| {
+        if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+            shutdown_for_events.store(true, Ordering::Relaxed);
         }
-        LoggingMode::Off => {}
+    });
+
+    Ok(())
+}
+
+struct ManagedTray {
+    _icon: TrayIcon,
+}
+
+struct ManagedStatusItem {
+    item: MenuItem<tauri::Wry>,
+}
+
+#[derive(Debug)]
+enum DaemonReadiness {
+    Initializing,
+    Ready,
+    Failed(String),
+}
+
+impl DaemonReadiness {
+    fn status_label(&self) -> String {
+        match self {
+            Self::Initializing => "Status: initializing".to_owned(),
+            Self::Ready => "Status: ready".to_owned(),
+            Self::Failed(message) => format!("Status: failed ({message})"),
+        }
+    }
+
+    fn tooltip(&self) -> &'static str {
+        match self {
+            Self::Initializing => "ptt-transcriber: initializing",
+            Self::Ready => "ptt-transcriber: ready",
+            Self::Failed(_) => "ptt-transcriber: startup failed",
+        }
     }
 }
 
-fn run(config: AppConfig) -> Result<(), AppError> {
-    let startup_runtime = tokio::runtime::Runtime::new().expect("startup runtime should build");
+fn setup_tauri_shell(
+    app: &mut tauri::App,
+    config: AppConfig,
+    logging_guard: logging::LoggingGuard,
+    shutdown: Arc<AtomicBool>,
+) -> Result<(), StartupError> {
+    app.manage(logging_guard);
+
+    let status_item = MenuItem::with_id(app, "status", "Status: initializing", false, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&status_item, &quit_item])?;
+    app.manage(ManagedStatusItem {
+        item: status_item.clone(),
+    });
+
+    let shutdown_for_menu = Arc::clone(&shutdown);
+    let tray_icon = app.default_window_icon().cloned().ok_or(StartupError::MissingTrayIcon)?;
+    let tray = TrayIconBuilder::with_id(TRAY_ID)
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .tooltip("ptt-transcriber")
+        .icon(tray_icon)
+        .on_menu_event(move |app, event| {
+            if event.id.as_ref() == "quit" {
+                shutdown_for_menu.store(true, Ordering::Relaxed);
+                app.exit(0);
+            }
+        })
+        .build(app)?;
+    app.manage(ManagedTray { _icon: tray });
+    update_shell_status(app.handle(), &DaemonReadiness::Initializing);
+
+    // Construct the platform-specific daemon runtime after the shell is alive.
+    let shutdown_for_thread = Arc::clone(&shutdown);
+    let app_handle = app.handle().clone();
 
     #[cfg(target_os = "linux")]
-    {
-        let runtime = startup_runtime.block_on(build_linux_runtime(&config))?;
-        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
-
-        let recorder = CpalRecorder::new();
-        let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
-        tracing::info!(source = "default-input-device", "recording adapter ready");
-
-        let mut hotkey_adapter =
-            hotkey::LinuxGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
-        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
-
-        let shutdown = register_shutdown_flag()?;
-        run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-        })?;
-        tracing::info!("daemon loop exited cleanly");
-    }
+    let _daemon_thread = spawn_daemon_thread_linux(config, shutdown_for_thread, app_handle.clone());
 
     #[cfg(target_os = "macos")]
-    {
-        let runtime = startup_runtime.block_on(build_macos_runtime(&config))?;
-        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
-
-        let recorder = CpalRecorder::new();
-        let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
-        tracing::info!(source = "default-input-device", "recording adapter ready");
-
-        let mut hotkey_adapter =
-            hotkey::MacosGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
-        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
-
-        let shutdown = register_shutdown_flag()?;
-        run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-        })?;
-        tracing::info!("daemon loop exited cleanly");
-    }
+    report_daemon_failure(
+        &app_handle,
+        StartupError::UnsupportedPlatform(
+            "macOS tray shell bootstrap is disabled until main-thread-only daemon adapters are refactored".to_owned(),
+        ),
+    );
 
     #[cfg(target_os = "windows")]
-    {
-        let runtime = startup_runtime.block_on(build_windows_runtime(&config))?;
-        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+    let _daemon_thread = spawn_daemon_thread_windows(config, shutdown_for_thread, app_handle.clone());
 
-        let recorder = CpalRecorder::new();
-        let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
-        tracing::info!(source = "default-input-device", "recording adapter ready");
+    #[cfg(target_os = "macos")]
+    tracing::warn!("tauri tray shell started in degraded mode");
 
-        let mut hotkey_adapter =
-            hotkey::WindowsGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
-        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+    #[cfg(not(target_os = "macos"))]
+    tracing::info!("tauri tray shell ready");
+    Ok(())
+}
 
-        let shutdown = register_shutdown_flag()?;
-        run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-        })?;
-        tracing::info!("daemon loop exited cleanly");
-    }
+#[cfg(target_os = "linux")]
+fn spawn_daemon_thread_linux(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: tauri::AppHandle,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        if let Err(error) = run_linux_daemon(config, shutdown) {
+            report_daemon_failure(&app_handle, error);
+        } else {
+            update_shell_status(&app_handle, &DaemonReadiness::Ready);
+        }
+    })
+}
 
+#[cfg(target_os = "linux")]
+fn run_linux_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+    let startup_runtime = build_startup_runtime()?;
+    let runtime = startup_runtime.block_on(build_linux_runtime(&config))?;
+    tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+
+    let mut recorder = CpalRecorder::new();
+    recorder.warmup_capture().map_err(StartupError::from)?;
+    let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
+    tracing::info!(source = "default-input-device", preroll_ms = 400, "recording adapter ready");
+
+    let mut hotkey_adapter =
+        hotkey::LinuxGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+    tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+
+    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
+        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+    })?;
+    tracing::info!("daemon loop exited cleanly");
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+    let startup_runtime = build_startup_runtime()?;
+    let runtime = startup_runtime.block_on(build_macos_runtime(&config))?;
+    tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+
+    let mut recorder = CpalRecorder::new();
+    recorder.warmup_capture().map_err(StartupError::from)?;
+    let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
+    tracing::info!(source = "default-input-device", preroll_ms = 400, "recording adapter ready");
+
+    let mut hotkey_adapter =
+        hotkey::MacosGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+    tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+
+    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
+        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+    })?;
+    tracing::info!("daemon loop exited cleanly");
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_daemon_thread_windows(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: tauri::AppHandle,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        if let Err(error) = run_windows_daemon(config, shutdown) {
+            report_daemon_failure(&app_handle, error);
+        } else {
+            update_shell_status(&app_handle, &DaemonReadiness::Ready);
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn run_windows_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+    let startup_runtime = build_startup_runtime()?;
+    let runtime = startup_runtime.block_on(build_windows_runtime(&config))?;
+    tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+
+    let mut recorder = CpalRecorder::new();
+    recorder.warmup_capture().map_err(StartupError::from)?;
+    let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
+    tracing::info!(source = "default-input-device", preroll_ms = 400, "recording adapter ready");
+
+    let mut hotkey_adapter =
+        hotkey::WindowsGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+    tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+
+    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
+        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+    })?;
+    tracing::info!("daemon loop exited cleanly");
     Ok(())
 }
 
@@ -214,6 +357,28 @@ async fn build_linux_runtime(config: &AppConfig) -> Result<runtime::LinuxAppRunt
     Ok(runtime::AppRuntime::new(transcriber, output))
 }
 
+fn build_startup_runtime() -> Result<tokio::runtime::Runtime, AppError> {
+    tokio::runtime::Runtime::new()
+        .map_err(StartupError::RuntimeInit)
+        .map_err(AppError::from)
+}
+
+fn report_daemon_failure(app_handle: &tauri::AppHandle, error: impl std::fmt::Display) {
+    let message = error.to_string();
+    tracing::error!(error = %message, "daemon bootstrap failed");
+    update_shell_status(app_handle, &DaemonReadiness::Failed(message));
+}
+
+fn update_shell_status(app_handle: &tauri::AppHandle, status: &DaemonReadiness) {
+    if let Some(state) = app_handle.try_state::<ManagedStatusItem>() {
+        let _ = state.item.set_text(status.status_label());
+    }
+
+    if let Some(tray) = app_handle.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(status.tooltip()));
+    }
+}
+
 #[cfg(target_os = "macos")]
 async fn build_macos_runtime(config: &AppConfig) -> Result<runtime::MacosAppRuntime, StartupError> {
     let transcriber = ensure_model_ready(&config.transcription).await?;
@@ -226,15 +391,6 @@ async fn build_windows_runtime(config: &AppConfig) -> Result<runtime::WindowsApp
     let transcriber = ensure_model_ready(&config.transcription).await?;
     let output = output::build_windows_output(&config.output)?;
     Ok(runtime::AppRuntime::new(transcriber, output))
-}
-
-fn register_shutdown_flag() -> Result<Arc<AtomicBool>, StartupError> {
-    let shutdown = Arc::new(AtomicBool::new(false));
-    signal_hook::flag::register(SIGINT, Arc::clone(&shutdown))
-        .map_err(|source| StartupError::SignalRegistration { source })?;
-    signal_hook::flag::register(SIGTERM, Arc::clone(&shutdown))
-        .map_err(|source| StartupError::SignalRegistration { source })?;
-    Ok(shutdown)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -347,6 +503,34 @@ fn report_execution_path(report: &BackendCapabilityReport) {
         EffectiveExecution::Gpu => {
             tracing::info!(compiled_gpu_backend = compiled_backend, "transcription execution path: gpu",);
         }
+    }
+}
+
+enum ConfigSource {
+    File(std::path::PathBuf),
+    Defaults(std::path::PathBuf),
+}
+
+fn log_config_source(source: &ConfigSource) {
+    match source {
+        ConfigSource::File(path) => tracing::info!(path = %path.display(), "loading config from file"),
+        ConfigSource::Defaults(path) => {
+            tracing::info!(path = %path.display(), "config file not found, using defaults")
+        }
+    }
+}
+
+fn log_logging_configuration(config: &LoggingConfig) {
+    match config.mode {
+        LoggingMode::Console => {
+            tracing::info!(mode = "console", level = %config.level, "logging initialized")
+        }
+        LoggingMode::Dual => {
+            if let Some(path) = config.resolved_log_path() {
+                tracing::info!(mode = "dual", level = %config.level, path = %path.display(), "logging initialized");
+            }
+        }
+        LoggingMode::Off => {}
     }
 }
 
