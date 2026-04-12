@@ -5,28 +5,20 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-futures-util = { workspace = true, optional = true }
-ptt-config = { path = "../ptt-config", optional = true }
+futures-util.workspace = true
+ptt-config = { path = "../ptt-config" }
 ptt-audio = { path = "../ptt-audio" }
-reqwest = { workspace = true, optional = true }
-sha1 = { workspace = true, optional = true }
+reqwest.workspace = true
+sha1.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, optional = true }
-whisper-rs = { version = "0.16.0", optional = true }
+tokio.workspace = true
+whisper-rs = { version = "0.16.0" }
 
 [features]
 default = []
-whisper-backend = [
-    "dep:futures-util",
-    "dep:ptt-config",
-    "dep:reqwest",
-    "dep:sha1",
-    "dep:tokio",
-    "dep:whisper-rs",
-]
-gpu-cuda = ["whisper-backend", "whisper-rs/cuda"]
-gpu-metal = ["whisper-backend", "whisper-rs/metal"]
-gpu-vulkan = ["whisper-backend", "whisper-rs/vulkan"]
+gpu-cuda = ["whisper-rs/cuda"]
+gpu-metal = ["whisper-rs/metal"]
+gpu-vulkan = ["whisper-rs/vulkan"]
 
 [lints]
 workspace = true

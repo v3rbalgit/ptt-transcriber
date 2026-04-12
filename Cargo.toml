@@ -24,7 +24,10 @@ unimplemented = "warn"
 
 [workspace.dependencies]
 arboard = "3.6.1"
+cpal = "0.17.3"
+enigo = "0.6.1"
 futures-util = "0.3"
+global-hotkey = "0.7.0"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
 sha1 = "0.11"

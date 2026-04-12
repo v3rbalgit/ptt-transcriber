@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+enigo.workspace = true
 thiserror.workspace = true
 ptt-transcription = { path = "../ptt-transcription" }
 
