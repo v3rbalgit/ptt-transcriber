@@ -61,7 +61,7 @@ mod tests {
         let config = load_from_str("").expect("empty config should deserialize");
 
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
-        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_1.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert_eq!(config.output.mode, OutputMode::Inject);
         assert_eq!(config.logging.mode, LoggingMode::Console);
@@ -79,7 +79,7 @@ mod tests {
                 selected_input_device = "Podcast Mic"
 
                 [transcription]
-                model = "ggml-base.en-q5_0.bin"
+                model = "ggml-base.en-q5_1.bin"
 
                 [transcription.gpu]
                 preference = "cpu_only"
@@ -96,7 +96,7 @@ mod tests {
 
         assert_eq!(config.hotkey.shortcut, "F9");
         assert_eq!(config.audio.selected_input_device.as_deref(), Some("Podcast Mic"));
-        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_1.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
         assert_eq!(config.logging.mode, LoggingMode::Dual);

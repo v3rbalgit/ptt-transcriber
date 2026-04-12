@@ -5,8 +5,8 @@ pub const DEFAULT_SHORTCUT: &str = "Ctrl+Shift+Space";
 
 /// The first slice stays local-first so later backends can be added behind the
 /// same typed boundary.
-pub const DEFAULT_MODEL: &str = "ggml-base.en-q5_0.bin";
-pub const DEFAULT_MODEL_SHA1: &str = "a3733eda680ef76256db5fc5dd9de8629e62c5e7";
+pub const DEFAULT_MODEL: &str = "ggml-base.en-q5_1.bin";
+pub const DEFAULT_MODEL_SHA1: &str = "d26d7ce5a1b6e57bea5d0431b9c20ae49423c94a";
 pub const DEFAULT_MODEL_MAX_BYTES: u64 = 96 * 1024 * 1024;
 
 pub fn default_shortcut() -> String {

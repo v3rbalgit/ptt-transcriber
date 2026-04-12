@@ -300,37 +300,37 @@ mod tests {
 
     #[test]
     fn probe_reports_missing_model_when_file_is_absent() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
 
         assert!(matches!(manager.probe(), ModelReadiness::Missing { .. }));
     }
 
     #[test]
     fn partial_download_path_uses_part_suffix() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
 
         assert_eq!(
             manager
                 .partial_download_path()
                 .file_name()
                 .expect("partial path should have filename"),
-            "ggml-base.en-q5_0.bin.part"
+            "ggml-base.en-q5_1.bin.part"
         );
     }
 
     #[test]
     fn download_url_uses_model_filename() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
 
         assert_eq!(
             manager.download_url(),
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_0.bin"
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin"
         );
     }
 
     #[test]
     fn probe_reports_corrupted_for_invalid_existing_file() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
 
         if let Some(parent) = manager.model_path().parent() {
             std::fs::create_dir_all(parent).expect("test should create parent directory");
@@ -342,7 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn cleanup_partial_download_removes_stale_part_file() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
         let partial_path = manager.partial_download_path();
 
         if let Some(parent) = partial_path.parent() {
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn probe_reports_ready_when_sha1_matches() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin");
+        let manager = manager_fixture("ggml-base.en-q5_1.bin");
 
         if let Some(parent) = manager.model_path().parent() {
             std::fs::create_dir_all(parent).expect("test should create parent directory");
@@ -376,7 +376,7 @@ mod tests {
         });
 
         let config = TranscriptionConfig {
-            model: "ggml-base.en-q5_0.bin".to_owned(),
+            model: "ggml-base.en-q5_1.bin".to_owned(),
             model_directory: manager.model_path().parent().unwrap().to_owned(),
             gpu: ptt_config::GpuConfig::default(),
         };
@@ -391,7 +391,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_downloaded_fails_on_network_error() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin")
+        let manager = manager_fixture("ggml-base.en-q5_1.bin")
             .with_download_url("http://127.0.0.1:1/unreachable-model.bin".to_owned());
 
         let result = manager.ensure_downloaded().await;
@@ -406,7 +406,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_downloaded_cleans_up_corrupted_file() {
-        let manager = manager_fixture("ggml-base.en-q5_0.bin")
+        let manager = manager_fixture("ggml-base.en-q5_1.bin")
             .with_download_url("http://127.0.0.1:1/unreachable-model.bin".to_owned());
 
         if let Some(parent) = manager.model_path().parent() {

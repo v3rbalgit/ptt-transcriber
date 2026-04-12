@@ -8,6 +8,31 @@ use crate::error::{Result, TranscriptionError};
 use crate::transcriber::Transcriber;
 use crate::transcript::Transcript;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DictationTuningProfile {
+    greedy_best_of: i32,
+    language: &'static str,
+    no_context: bool,
+    no_timestamps: bool,
+    single_segment: bool,
+    suppress_non_speech_tokens: bool,
+    no_speech_thold: f32,
+    logprob_thold: f32,
+}
+
+const fn short_dictation_tuning_profile() -> DictationTuningProfile {
+    DictationTuningProfile {
+        greedy_best_of: 1,
+        language: "en",
+        no_context: true,
+        no_timestamps: true,
+        single_segment: true,
+        suppress_non_speech_tokens: true,
+        no_speech_thold: 0.35,
+        logprob_thold: -1.5,
+    }
+}
+
 /// Effective execution path selected for this backend instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EffectiveExecution {
@@ -143,7 +168,17 @@ impl WhisperTranscriber {
     }
 
     fn default_params() -> FullParams<'static, 'static> {
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        let tuning = short_dictation_tuning_profile();
+        let mut params = FullParams::new(SamplingStrategy::Greedy {
+            best_of: tuning.greedy_best_of,
+        });
+        params.set_language(Some(tuning.language));
+        params.set_no_context(tuning.no_context);
+        params.set_no_timestamps(tuning.no_timestamps);
+        params.set_single_segment(tuning.single_segment);
+        params.set_suppress_nst(tuning.suppress_non_speech_tokens);
+        params.set_no_speech_thold(tuning.no_speech_thold);
+        params.set_logprob_thold(tuning.logprob_thold);
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);
@@ -215,6 +250,26 @@ mod tests {
 
         assert_eq!(report.effective_execution, EffectiveExecution::Cpu);
         assert_eq!(report.fallback_reason, Some("this build was compiled without GPU support"));
+    }
+
+    #[test]
+    fn short_dictation_profile_forces_explicit_english_without_context() {
+        let profile = short_dictation_tuning_profile();
+
+        assert_eq!(profile.language, "en");
+        assert!(profile.no_context);
+        assert!(profile.no_timestamps);
+        assert!(profile.single_segment);
+        assert!(profile.suppress_non_speech_tokens);
+    }
+
+    #[test]
+    fn short_dictation_profile_relaxes_speech_rejection_thresholds() {
+        let profile = short_dictation_tuning_profile();
+
+        assert_eq!(profile.greedy_best_of, 1);
+        assert_eq!(profile.no_speech_thold, 0.35);
+        assert_eq!(profile.logprob_thold, -1.5);
     }
 
     #[test]

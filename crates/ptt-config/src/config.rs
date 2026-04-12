@@ -179,7 +179,7 @@ mod tests {
 
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.audio.selected_input_device, None);
-        assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
+        assert_eq!(config.transcription.model, "ggml-base.en-q5_1.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Inject);
@@ -277,7 +277,7 @@ mod tests {
         let config: AppConfig = toml::from_str(
             r#"
                 [transcription]
-                model = "ggml-base.en-q5_0.bin"
+                model = "ggml-base.en-q5_1.bin"
 
                 [transcription.gpu]
                 preference = "cpu_only"
