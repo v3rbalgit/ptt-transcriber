@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use ptt_audio::NormalizedAudio;
-use ptt_config::AccelerationPreference;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use ptt_config::{AccelerationPreference, TranscriptionConfig};
+use tracing::info;
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, get_lang_str};
 
 use crate::error::{Result, TranscriptionError};
 use crate::transcriber::Transcriber;
 use crate::transcript::Transcript;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct DictationTuningProfile {
     greedy_best_of: i32,
-    language: &'static str,
     no_context: bool,
     no_timestamps: bool,
     single_segment: bool,
@@ -23,7 +23,6 @@ struct DictationTuningProfile {
 const fn short_dictation_tuning_profile() -> DictationTuningProfile {
     DictationTuningProfile {
         greedy_best_of: 1,
-        language: "en",
         no_context: true,
         no_timestamps: true,
         single_segment: true,
@@ -101,13 +100,14 @@ fn capability_report(preference: AccelerationPreference) -> BackendCapabilityRep
 pub struct WhisperTranscriber {
     context: WhisperContext,
     model_path: PathBuf,
+    config: TranscriptionConfig,
     warmed_up: bool,
     capability_report: BackendCapabilityReport,
 }
 
 impl WhisperTranscriber {
     /// Loads a Whisper model from a local path.
-    pub fn new(model_path: impl AsRef<Path>, preference: AccelerationPreference) -> Result<Self> {
+    pub fn new(model_path: impl AsRef<Path>, config: &TranscriptionConfig) -> Result<Self> {
         let model_path = model_path.as_ref();
         if !model_path.is_file() {
             return Err(TranscriptionError::model_not_found(model_path.display().to_string()));
@@ -120,13 +120,14 @@ impl WhisperTranscriber {
             ))
         })?;
 
-        let capability_report = capability_report(preference);
+        let capability_report = capability_report(config.gpu.preference);
         let context = WhisperContext::new_with_params(model_path, Self::context_parameters(&capability_report))
             .map_err(TranscriptionError::model_init_failed)?;
 
         Ok(Self {
             context,
             model_path: model_path.into(),
+            config: config.clone(),
             warmed_up: false,
             capability_report,
         })
@@ -167,12 +168,13 @@ impl WhisperTranscriber {
         Ok(())
     }
 
-    fn default_params() -> FullParams<'static, 'static> {
+    fn params_for_language<'a>(&'a self, language: Option<&'a str>) -> FullParams<'a, 'a> {
         let tuning = short_dictation_tuning_profile();
         let mut params = FullParams::new(SamplingStrategy::Greedy {
             best_of: tuning.greedy_best_of,
         });
-        params.set_language(Some(tuning.language));
+        params.set_language(language);
+        params.set_detect_language(language.is_none());
         params.set_no_context(tuning.no_context);
         params.set_no_timestamps(tuning.no_timestamps);
         params.set_single_segment(tuning.single_segment);
@@ -185,6 +187,19 @@ impl WhisperTranscriber {
         params.set_print_timestamps(false);
         params
     }
+
+    fn detect_language(&self, audio: &NormalizedAudio) -> Result<String> {
+        let mut state = self.context.create_state().map_err(TranscriptionError::backend_failure)?;
+        state
+            .pcm_to_mel(audio.samples(), 1)
+            .map_err(TranscriptionError::backend_failure)?;
+        let (language_id, _probabilities) = state.lang_detect(0, 1).map_err(TranscriptionError::backend_failure)?;
+        let language = get_lang_str(language_id).ok_or_else(|| {
+            TranscriptionError::backend_failure(format!("unknown auto-detected language id {language_id}"))
+        })?;
+        info!(language, "auto-detected transcription language");
+        Ok(language.to_owned())
+    }
 }
 
 impl Transcriber for WhisperTranscriber {
@@ -193,10 +208,16 @@ impl Transcriber for WhisperTranscriber {
             return Err(TranscriptionError::invalid_audio("audio buffer is empty"));
         }
 
+        let selected_language = if self.config.language.eq_ignore_ascii_case("auto") {
+            self.detect_language(audio)?
+        } else {
+            self.config.language.clone()
+        };
+
         let mut state = self.context.create_state().map_err(TranscriptionError::backend_failure)?;
 
         state
-            .full(Self::default_params(), audio.samples())
+            .full(self.params_for_language(Some(&selected_language)), audio.samples())
             .map_err(|error| match error {
                 whisper_rs::WhisperError::NoSamples => TranscriptionError::invalid_audio("audio buffer is empty"),
                 other => TranscriptionError::backend_failure(other),
@@ -229,7 +250,7 @@ mod tests {
 
     #[test]
     fn new_returns_model_not_found_for_missing_path() {
-        let error = WhisperTranscriber::new("/definitely/missing/model.bin", AccelerationPreference::Auto)
+        let error = WhisperTranscriber::new("/definitely/missing/model.bin", &TranscriptionConfig::default())
             .expect_err("missing model path should fail");
 
         assert!(matches!(error, TranscriptionError::ModelNotFound { .. }));
@@ -256,7 +277,6 @@ mod tests {
     fn short_dictation_profile_forces_explicit_english_without_context() {
         let profile = short_dictation_tuning_profile();
 
-        assert_eq!(profile.language, "en");
         assert!(profile.no_context);
         assert!(profile.no_timestamps);
         assert!(profile.single_segment);
@@ -270,6 +290,16 @@ mod tests {
         assert_eq!(profile.greedy_best_of, 1);
         assert_eq!(profile.no_speech_thold, 0.35);
         assert_eq!(profile.logprob_thold, -1.5);
+    }
+
+    #[test]
+    fn config_can_represent_auto_language_mode() {
+        let config = TranscriptionConfig {
+            language: "auto".to_owned(),
+            ..TranscriptionConfig::default()
+        };
+
+        assert_eq!(config.language, "auto");
     }
 
     #[test]

@@ -108,7 +108,19 @@ impl WhisperModelManager {
 
     /// Capability report for the current build and runtime preference.
     pub fn capability_report(&self, preference: AccelerationPreference) -> crate::BackendCapabilityReport {
-        match WhisperTranscriber::new(&self.model_path, preference) {
+        let config = TranscriptionConfig {
+            model: self
+                .model_path
+                .file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "model.bin".to_owned()),
+            language: "en".to_owned(),
+            model_auto_select: false,
+            model_directory: self.model_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf(),
+            gpu: ptt_config::GpuConfig { preference },
+        };
+
+        match WhisperTranscriber::new(&self.model_path, &config) {
             Ok(transcriber) => transcriber.capability_report().clone(),
             Err(_) => crate::BackendCapabilityReport {
                 compiled_gpu_backend: None,
@@ -291,6 +303,8 @@ mod tests {
     fn manager_fixture(model: &str) -> WhisperModelManager {
         let config = TranscriptionConfig {
             model: model.to_owned(),
+            language: "en".to_owned(),
+            model_auto_select: false,
             model_directory: unique_models_dir(),
             gpu: ptt_config::GpuConfig::default(),
         };
@@ -377,6 +391,8 @@ mod tests {
 
         let config = TranscriptionConfig {
             model: "ggml-base.en-q5_1.bin".to_owned(),
+            language: "en".to_owned(),
+            model_auto_select: false,
             model_directory: manager.model_path().parent().unwrap().to_owned(),
             gpu: ptt_config::GpuConfig::default(),
         };

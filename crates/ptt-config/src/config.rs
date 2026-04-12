@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::defaults::{
-    default_model, default_model_directory, default_shortcut, supported_model_max_bytes, supported_model_sha1,
+    default_language, default_model, default_model_auto_select, default_model_directory, default_shortcut,
+    supported_model_max_bytes, supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
 use crate::logging::LoggingConfig;
@@ -37,6 +38,10 @@ impl AppConfig {
 
         if self.transcription.model.trim().is_empty() {
             return Err(ConfigValidationError::EmptyTranscriptionModel);
+        }
+
+        if self.transcription.language.trim().is_empty() {
+            return Err(ConfigValidationError::EmptyTranscriptionLanguage);
         }
 
         let model_path = Path::new(&self.transcription.model);
@@ -112,6 +117,13 @@ pub struct TranscriptionConfig {
     /// outside the first implementation slice.
     #[serde(default = "default_model")]
     pub model: String,
+    /// Language code for transcription (ISO 639-1, e.g. `en`, `es`, `fr`).
+    #[serde(default = "default_language")]
+    pub language: String,
+    /// Automatically choose a stronger model when the machine has enough RAM
+    /// and a usable GPU-capable build/runtime path.
+    #[serde(default = "default_model_auto_select")]
+    pub model_auto_select: bool,
     /// Directory containing local Whisper model files.
     #[serde(default = "default_model_directory")]
     pub model_directory: PathBuf,
@@ -123,6 +135,8 @@ impl Default for TranscriptionConfig {
     fn default() -> Self {
         Self {
             model: default_model(),
+            language: default_language(),
+            model_auto_select: default_model_auto_select(),
             model_directory: default_model_directory(),
             gpu: GpuConfig::default(),
         }
@@ -180,6 +194,8 @@ mod tests {
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.audio.selected_input_device, None);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_1.bin");
+        assert_eq!(config.transcription.language, "en");
+        assert!(config.transcription.model_auto_select);
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
         assert_eq!(config.output.mode, OutputMode::Inject);
@@ -217,6 +233,19 @@ mod tests {
         };
 
         assert_eq!(config.validate(), Err(ConfigValidationError::EmptyTranscriptionModel));
+    }
+
+    #[test]
+    fn validation_rejects_empty_transcription_language() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                language: "  ".to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyTranscriptionLanguage));
     }
 
     #[test]
@@ -262,6 +291,71 @@ mod tests {
     }
 
     #[test]
+    fn validation_accepts_small_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::SMALL_MODEL.to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_accepts_small_en_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::SMALL_EN_MODEL.to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_accepts_medium_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::MEDIUM_MODEL.to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_accepts_medium_en_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::MEDIUM_EN_MODEL.to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_accepts_large_turbo_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::LARGE_TURBO_MODEL.to_owned(),
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
     fn resolved_model_path_joins_directory_and_model_name() {
         let config = TranscriptionConfig {
             model: "custom-model.bin".to_owned(),
@@ -278,6 +372,8 @@ mod tests {
             r#"
                 [transcription]
                 model = "ggml-base.en-q5_1.bin"
+                language = "es"
+                model_auto_select = false
 
                 [transcription.gpu]
                 preference = "cpu_only"
@@ -285,6 +381,8 @@ mod tests {
         )
         .expect("gpu preference override should deserialize");
 
+        assert_eq!(config.transcription.language, "es");
+        assert!(!config.transcription.model_auto_select);
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
     }
 

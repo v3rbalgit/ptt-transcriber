@@ -10,6 +10,7 @@ ptt-config = { path = "../ptt-config" }
 ptt-audio = { path = "../ptt-audio" }
 reqwest.workspace = true
 sha1.workspace = true
+sysinfo.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

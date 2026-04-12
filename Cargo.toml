@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "apps/ptt-transcriber",
-    "crates/ptt-audio",
-    "crates/ptt-config",
-    "crates/ptt-core",
-    "crates/ptt-output",
-    "crates/ptt-transcription",
+  "apps/ptt-transcriber",
+  "crates/ptt-audio",
+  "crates/ptt-config",
+  "crates/ptt-core",
+  "crates/ptt-output",
+  "crates/ptt-transcription",
 ]
 
 [workspace.package]
@@ -30,10 +30,19 @@ cpal = "0.17.3"
 enigo = "0.6.1"
 futures-util = "0.3"
 global-hotkey = "0.7.0"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = [
+  "rustls",
+  "stream",
+] }
 serde = { version = "1.0", features = ["derive"] }
 sha1 = "0.11"
-tokio = { version = "1.48", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+sysinfo = "0.38"
+tokio = { version = "1.48", features = [
+  "fs",
+  "io-util",
+  "macros",
+  "rt-multi-thread",
+] }
 thiserror = "2.0"
 toml = "1.1"
 tracing = "0.1"
