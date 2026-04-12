@@ -255,6 +255,8 @@ Manual smoke checks:
 - settings window opens from tray menu
 - current config values are displayed correctly
 - captured hotkey input records the intended shortcut
+- model preset and language values round-trip through the settings window
+- auto-detect language can be selected and saved
 - saving settings persists across daemon restarts
 - closing the settings window does not stop the daemon
 - Help / About shows the current configured hotkey

@@ -8,10 +8,10 @@ Hold a global shortcut, speak, release. The transcribed text lands in the active
 
 The workspace contains five library crates and one application binary:
 
-- **ptt-config** -- config schema, defaults, TOML loading, validation
+- **ptt-config** -- config schema, defaults, TOML loading/saving, validation
 - **ptt-core** -- minimal push-to-talk state machine (`Idle`, `Recording`)
 - **ptt-audio** -- recording session boundary, normalized audio contract, CPAL recorder
-- **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting
+- **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting, hardware-aware model selection
 - **ptt-output** -- `OutputSink` trait, delivery request/outcome model, platform adapters (enigo injection + arboard clipboard)
 
 The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, structured logging, long-lived daemon loop, and a minimal Tauri tray shell. On Linux X11, the binary runs the full capture -> transcribe -> inject loop as a long-lived tray application with single-instance protection and status reporting. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
@@ -64,6 +64,7 @@ The daemon core is complete, and the current shell now includes:
 1. A minimal tray-first Tauri shell with stateful tray icons
 2. Help / About and Open Config Folder tray actions
 3. A minimal settings window with restart-required save flow
+4. Capability controls for GPU preference, curated model presets, and language / auto-detect mode
 
 The locked next sequence is:
 

@@ -103,11 +103,12 @@ Delivered:
 - dedicated settings window launched from the tray menu
 - restart-required settings save flow backed by typed config persistence
 - captured hotkey input in the settings window instead of freeform text entry
+- capability controls for model preset, language, and hardware-aware auto model selection
 
 Known limitations in this phase:
 - Help / About and Settings are still intentionally lightweight HTML/JS surfaces
 - settings do not hot-reload the daemon; restart is still required
-- advanced settings (model choice, log level, device selection) remain out of scope
+- advanced settings (log level, input device selection, deeper diagnostics) remain out of scope
 
 ## Forward-looking phases
 
