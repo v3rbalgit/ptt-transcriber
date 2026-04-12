@@ -8,13 +8,13 @@
 
 The main architectural goal is to isolate the OS-facing parts of the system from the domain flow so the core behavior stays testable without depending on actual keyboard hooks, microphones, or desktop sessions.
 
-The project is in a production-shaping phase. The core pipeline is wired end to end on Linux X11 with a real hotkey adapter, a real daemon loop, and fake-based coverage around the main seams. The remaining work is structured logging, tray integration, platform parity, and release hardening.
+The core pipeline is wired end to end on Linux X11: real hotkey adapter, real daemon loop, and structured logging. macOS and Windows have hotkey adapters, output adapters, and runtime builders in code but have not been smoke-tested on real hardware. The next major work is a Tauri 2.x tray-first shell, followed by platform parity validation and release hardening.
 
 ## Key decisions
 
 ### 1. Background daemon first
 
-The product is a utility, not a document editor. The daemon owns the runtime loop and exposes only minimal control and config entry points. The long-term shape is a tray application, but the daemon loop and adapter boundaries must stabilize before the tray shell is added.
+The product is a utility, not a document editor. The daemon owns the runtime loop and exposes only minimal control and config entry points. The daemon core is the source of truth; the Tauri shell (next phase) wraps it as a tray-first UX surface.
 
 ### 2. Batch transcription on release
 
@@ -36,18 +36,20 @@ Linux X11 output now uses enigo for native text injection. Clipboard delivery re
 
 ```
 ptt-config        Config schema, defaults, TOML loading, validation
-ptt-core          Push-to-talk state machine (Idle/Recording/Stopping/Transcribing/Delivering/Error)
+ptt-core          Minimal push-to-talk state machine (Idle/Recording)
 ptt-audio         Recording session boundary, normalized audio contract, CPAL recorder
 ptt-transcription Transcriber trait, whisper-rs backend, model download/caching, GPU-aware config
-ptt-output        OutputSink trait, delivery request/outcome model, Linux X11 adapters
+ptt-output        OutputSink trait, delivery request/outcome model, platform adapters (enigo + arboard)
 ```
 
 The app layer (`apps/ptt-transcriber`) contains:
 
 - **orchestrator.rs** -- `AppOrchestrator<T, S, R>` coordinates press/release events into recording, transcription, and delivery. Tested with fakes for all three boundaries.
 - **runtime.rs** -- `AppRuntime<T, S>` bridges transcription and delivery. Tested with fakes.
-- **output.rs** -- `AppOutput<S>` wraps an `OutputSink` with a `DeliveryRequest`. Constructs the Linux X11 sink from config.
-- **main.rs** -- Entry point. Performs startup model readiness, builds the Linux runtime, registers the real hotkey adapter, and runs the daemon loop.
+- **output.rs** -- `AppOutput<S>` wraps an `OutputSink` with a `DeliveryRequest`. Constructs platform-specific sinks from config.
+- **hotkey.rs** -- `HotkeyAdapter` trait and platform implementations (Linux X11, macOS, Windows) via `global-hotkey`. Includes X11 session validation.
+- **logging.rs** -- Structured logging via `tracing`. Supports console, file (dual), and off modes. Rolling daily log files with configurable level.
+- **main.rs** -- Entry point. Loads config, initializes logging, performs startup model readiness, builds the platform runtime, registers the real hotkey adapter, and runs the daemon loop with SIGINT/SIGTERM shutdown.
 
 ## Runtime components
 
@@ -57,7 +59,7 @@ Owns user-configured values: selected microphone, shortcut, output mode, model p
 
 ### Hotkey adapter
 
-Owns OS-specific registration and emits domain-level events like `Pressed` and `Released`. Linux X11 is implemented via `global-hotkey`; other platforms remain later parity work.
+Owns OS-specific registration and emits domain-level events like `Pressed` and `Released`. All three platforms (Linux X11, macOS, Windows) have implementations via `global-hotkey`. The Linux adapter validates that an X11 session is available before attempting registration.
 
 ### Recording session
 
@@ -100,13 +102,26 @@ GPU acceleration is a first-class path where available, not an afterthought:
 
 ### Output adapter
 
-Attempts to insert text into the current target application and falls back to the clipboard when insertion is not possible.
+Attempts to insert text into the current target application and falls back to the clipboard when injection is not possible.
 
-Current Linux X11 implementation:
+All three platforms have adapter implementations:
 
-- Native text injection uses `enigo`
-- Clipboard read/write uses `arboard` for explicit clipboard-only mode
-- The old xdotool paste bridge has been removed
+- **Linux X11**: enigo for native text injection, arboard for clipboard-only mode
+- **macOS**: enigo for native text injection, arboard for clipboard-only mode
+- **Windows**: enigo for native text injection, arboard for clipboard-only mode
+
+macOS and Windows adapters compile and pass unit tests but have not been smoke-tested on real hardware.
+
+### Upcoming desktop shell
+
+The next phase adds a tray-first desktop shell on top of the daemon core. That shell is expected to provide:
+
+- a system tray / menu-bar entry point
+- a dedicated settings window
+- a visual recording indicator
+- optional audio cues
+
+The shell should observe and control the existing daemon core rather than replacing it.
 
 ### Orchestrator
 
@@ -118,10 +133,13 @@ The daemon's core state machine stays intentionally small:
 
 - `Idle`
 - `Recording`
-- `Stopping`
-- `Transcribing`
-- `Delivering`
-- `Error`
+
+The richer runtime phases live in the app layer around the core state machine:
+
+- stopping the recorder
+- transcribing captured audio
+- delivering the final transcript
+- surfacing errors without corrupting the next cycle
 
 Invariants:
 
@@ -132,28 +150,31 @@ Invariants:
 
 ## Runtime flow
 
-1. The daemon loads config and initializes adapters.
-2. The hotkey adapter emits `Pressed`.
-3. The orchestrator starts a recording session.
-4. The hotkey adapter emits `Released`.
-5. The orchestrator closes the recording session and hands audio to normalization.
-6. The transcription adapter produces a final transcript.
-7. The output adapter attempts insertion.
-8. If shutdown is requested, the loop exits cleanly between poll intervals.
+1. The daemon loads config and initializes structured logging.
+2. The transcription model is loaded or downloaded; GPU capability is reported.
+3. The hotkey adapter registers the global shortcut.
+4. The daemon loop begins:
+   a. The hotkey adapter emits `Pressed`.
+   b. The orchestrator starts a recording session.
+   c. The hotkey adapter emits `Released`.
+   d. The orchestrator closes the recording session and hands audio to normalization.
+   e. The transcription adapter produces a final transcript.
+   f. The output adapter attempts insertion.
+5. If SIGINT or SIGTERM is received, the loop exits cleanly between poll intervals.
 
 ## Platform boundaries
 
 ### Linux X11
 
-The only platform with full adapter wiring today. X11-specific hotkey and output behavior are isolated inside platform adapters. Current output uses enigo for native injection and arboard for clipboard-only mode.
+The reference platform. Full adapter wiring exists for hotkey (global-hotkey), output (enigo + arboard), daemon loop, and structured logging. End-to-end tested.
 
 ### macOS
 
-Needs explicit handling for microphone and accessibility permissions. No output adapter exists yet. Metal GPU validation is pending. These are startup/runtime concerns around adapters, not reasons to complicate the domain flow.
+Has hotkey, output, and runtime builder code in the binary. Needs explicit handling for microphone and accessibility permissions. Metal GPU validation is pending. These adapters have not been smoke-tested on real macOS hardware yet.
 
 ### Windows
 
-Needs a Windows-specific hotkey implementation and output insertion path. No output adapter exists yet. Those concerns should remain outside the orchestrator.
+Has hotkey, output, and runtime builder code in the binary. These adapters have not been smoke-tested on real Windows hardware yet.
 
 ## Failure handling
 
@@ -171,5 +192,6 @@ The architecture assumes failure is normal and recoverable.
 - Multi-profile support
 - Hosted API transcription backends
 - Multiple simultaneous transcription backends
+- Window-first UX (the product is tray-first, not window-first)
 
 These can all be layered later if the daemon and adapter boundaries stay clean.
