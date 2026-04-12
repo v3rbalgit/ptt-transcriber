@@ -17,7 +17,7 @@ pub trait HotkeyAdapter {
 pub enum HotkeyError {
     #[error("invalid hotkey shortcut '{shortcut}': {message}")]
     InvalidShortcut { shortcut: String, message: String },
-    #[error("linux x11 hotkeys require an X11 session: {message}")]
+    #[error("hotkey session unavailable: {message}")]
     SessionUnavailable { message: String },
     #[error("failed to register hotkey '{shortcut}': {message}")]
     RegistrationFailed { shortcut: String, message: String },
@@ -76,7 +76,113 @@ impl Drop for LinuxGlobalHotkeyAdapter {
     }
 }
 
-#[cfg(any(test, target_os = "linux"))]
+/// macOS global hotkey adapter backed by the `global-hotkey` crate.
+///
+/// `GlobalHotKeyManager::new()` must be called on the main thread on macOS
+/// because the underlying Carbon Events API is not thread-safe.
+#[cfg(target_os = "macos")]
+pub struct MacosGlobalHotkeyAdapter {
+    manager: GlobalHotKeyManager,
+    hotkey: HotKey,
+    hotkey_id: u32,
+}
+
+#[cfg(target_os = "macos")]
+impl MacosGlobalHotkeyAdapter {
+    pub fn new(shortcut: &str) -> Result<Self, HotkeyError> {
+        let hotkey = parse_hotkey(shortcut)?;
+        let manager = GlobalHotKeyManager::new().map_err(|error| HotkeyError::registration(shortcut, error))?;
+
+        manager
+            .register(hotkey)
+            .map_err(|error| HotkeyError::registration(shortcut, error))?;
+
+        Ok(Self {
+            manager,
+            hotkey,
+            hotkey_id: hotkey.id(),
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl HotkeyAdapter for MacosGlobalHotkeyAdapter {
+    fn next_event_timeout(&mut self, timeout: Duration) -> Result<Option<PttEvent>, HotkeyError> {
+        loop {
+            match GlobalHotKeyEvent::receiver().recv_timeout(timeout) {
+                Ok(event) => {
+                    if let Some(ptt_event) = map_hotkey_event(self.hotkey_id, event.id, event.state) {
+                        return Ok(Some(ptt_event));
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(error) => return Err(HotkeyError::listen(error)),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MacosGlobalHotkeyAdapter {
+    fn drop(&mut self) {
+        let _ = self.manager.unregister(self.hotkey);
+    }
+}
+
+/// Windows global hotkey adapter backed by the `global-hotkey` crate.
+///
+/// `global-hotkey` internally manages the Win32 message pump thread required
+/// for `RegisterHotKey`, so this adapter can be constructed from any thread.
+#[cfg(target_os = "windows")]
+pub struct WindowsGlobalHotkeyAdapter {
+    manager: GlobalHotKeyManager,
+    hotkey: HotKey,
+    hotkey_id: u32,
+}
+
+#[cfg(target_os = "windows")]
+impl WindowsGlobalHotkeyAdapter {
+    pub fn new(shortcut: &str) -> Result<Self, HotkeyError> {
+        let hotkey = parse_hotkey(shortcut)?;
+        let manager = GlobalHotKeyManager::new().map_err(|error| HotkeyError::registration(shortcut, error))?;
+
+        manager
+            .register(hotkey)
+            .map_err(|error| HotkeyError::registration(shortcut, error))?;
+
+        Ok(Self {
+            manager,
+            hotkey,
+            hotkey_id: hotkey.id(),
+        })
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl HotkeyAdapter for WindowsGlobalHotkeyAdapter {
+    fn next_event_timeout(&mut self, timeout: Duration) -> Result<Option<PttEvent>, HotkeyError> {
+        loop {
+            match GlobalHotKeyEvent::receiver().recv_timeout(timeout) {
+                Ok(event) => {
+                    if let Some(ptt_event) = map_hotkey_event(self.hotkey_id, event.id, event.state) {
+                        return Ok(Some(ptt_event));
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(error) => return Err(HotkeyError::listen(error)),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for WindowsGlobalHotkeyAdapter {
+    fn drop(&mut self) {
+        let _ = self.manager.unregister(self.hotkey);
+    }
+}
+
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn parse_hotkey(shortcut: &str) -> Result<HotKey, HotkeyError> {
     HotKey::from_str(shortcut).map_err(|error| HotkeyError::invalid_shortcut(shortcut, error))
 }
@@ -121,7 +227,7 @@ fn ensure_x11_session() -> Result<(), HotkeyError> {
     })
 }
 
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn map_hotkey_event(expected_id: u32, event_id: u32, state: HotKeyState) -> Option<PttEvent> {
     if event_id != expected_id {
         return None;

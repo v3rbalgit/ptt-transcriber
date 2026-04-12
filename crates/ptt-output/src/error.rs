@@ -15,8 +15,17 @@ pub enum ClipboardFailure {
 /// Native text-injection failures.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TextInjectionFailure {
+    /// The injector could not initialize because the process lacks permission to
+    /// simulate input (for example, the X11 session denied access or macOS
+    /// Accessibility is not granted). The user must grant the required
+    /// permission and restart the application.
+    #[error("permission denied for text injection: {message}")]
+    PermissionDenied { message: String },
+    /// The injector backend is not available on this session (for example, no
+    /// display server connection could be established).
     #[error("text injection is unavailable on this adapter: {message}")]
     Unavailable { message: String },
+    /// Injection was attempted but the display server rejected the input event.
     #[error("failed to inject text: {message}")]
     Failed { message: String },
 }

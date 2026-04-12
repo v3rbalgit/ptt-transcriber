@@ -1,14 +1,16 @@
 mod hotkey;
+mod logging;
 mod orchestrator;
 mod output;
 mod runtime;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ptt_audio::CpalRecorder;
-use ptt_config::{AppConfig, ConfigValidationError};
+use ptt_config::{AppConfig, LoggingConfig, LoggingMode, default_config_path, load_or_default};
 use ptt_core::PttEvent;
 use ptt_output::{DeliveryMethod, OutputError};
 use ptt_transcription::{
@@ -20,8 +22,6 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 enum AppError {
-    #[error(transparent)]
-    Config(#[from] ConfigValidationError),
     #[error(transparent)]
     Startup(#[from] StartupError),
     #[error(transparent)]
@@ -58,40 +58,130 @@ enum DaemonLoopError {
 }
 
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("ptt-transcriber failed: {error}");
+    let config_path = default_config_path();
+    let config_source = if config_path.exists() {
+        ConfigSource::File(config_path.clone())
+    } else {
+        ConfigSource::Defaults(config_path.clone())
+    };
+
+    let config = match load_or_default() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("ptt-transcriber failed to load config at {}: {error}", config_path.display());
+            return;
+        }
+    };
+
+    let logging_mode = config.logging.mode;
+    let _logging_guard = match logging::init_logging(&config.logging) {
+        Ok(guard) => guard,
+        Err(error) => {
+            eprintln!("ptt-transcriber failed to initialize logging: {error}");
+            return;
+        }
+    };
+
+    log_logging_configuration(&config.logging);
+    log_config_source(&config_source);
+
+    if let Err(error) = run(config) {
+        match logging_mode {
+            LoggingMode::Off => eprintln!("ptt-transcriber failed: {error}"),
+            _ => tracing::error!(%error, "ptt-transcriber failed"),
+        }
     }
 }
 
-fn run() -> Result<(), AppError> {
-    let config = AppConfig::default();
-    config.validate()?;
+enum ConfigSource {
+    File(PathBuf),
+    Defaults(PathBuf),
+}
+
+fn log_config_source(source: &ConfigSource) {
+    match source {
+        ConfigSource::File(path) => tracing::info!(path = %path.display(), "loading config from file"),
+        ConfigSource::Defaults(path) => {
+            tracing::info!(path = %path.display(), "config file not found, using defaults")
+        }
+    }
+}
+
+fn log_logging_configuration(config: &LoggingConfig) {
+    match config.mode {
+        LoggingMode::Console => {
+            tracing::info!(mode = "console", level = %config.level, "logging initialized")
+        }
+        LoggingMode::Dual => {
+            if let Some(path) = config.resolved_log_path() {
+                tracing::info!(mode = "dual", level = %config.level, path = %path.display(), "logging initialized");
+            }
+        }
+        LoggingMode::Off => {}
+    }
+}
+
+fn run(config: AppConfig) -> Result<(), AppError> {
     let startup_runtime = tokio::runtime::Runtime::new().expect("startup runtime should build");
 
     #[cfg(target_os = "linux")]
     {
         let runtime = startup_runtime.block_on(build_linux_runtime(&config))?;
-        println!("runtime ready: mode={:?}", runtime.output().mode());
+        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
 
         let recorder = CpalRecorder::new();
         let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
-        println!("recording adapter ready: source=default-input-device");
+        tracing::info!(source = "default-input-device", "recording adapter ready");
 
         let mut hotkey_adapter =
             hotkey::LinuxGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
-        println!("hotkey adapter ready: shortcut={}", config.hotkey.shortcut);
+        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
 
         let shutdown = register_shutdown_flag()?;
         run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
             orchestrator.handle_event(event).map_err(DaemonLoopError::from)
         })?;
-        println!("daemon loop exited cleanly");
+        tracing::info!("daemon loop exited cleanly");
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = startup_runtime.block_on(ensure_model_ready(&config.transcription))?;
-        println!("non-linux build validated model readiness only");
+        let runtime = startup_runtime.block_on(build_macos_runtime(&config))?;
+        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+
+        let recorder = CpalRecorder::new();
+        let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
+        tracing::info!(source = "default-input-device", "recording adapter ready");
+
+        let mut hotkey_adapter =
+            hotkey::MacosGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+
+        let shutdown = register_shutdown_flag()?;
+        run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
+            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+        })?;
+        tracing::info!("daemon loop exited cleanly");
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let runtime = startup_runtime.block_on(build_windows_runtime(&config))?;
+        tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
+
+        let recorder = CpalRecorder::new();
+        let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
+        tracing::info!(source = "default-input-device", "recording adapter ready");
+
+        let mut hotkey_adapter =
+            hotkey::WindowsGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+        tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+
+        let shutdown = register_shutdown_flag()?;
+        run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
+            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+        })?;
+        tracing::info!("daemon loop exited cleanly");
     }
 
     Ok(())
@@ -103,15 +193,15 @@ async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) -> Result<
         ModelReadiness::Ready { path } => {
             let transcriber = WhisperTranscriber::new(&path, config.gpu.preference)?;
             report_execution_path(transcriber.capability_report());
-            println!("transcription model ready: {}", path.display());
+            tracing::info!(path = %path.display(), "transcription model ready");
             Ok(transcriber)
         }
         ModelReadiness::Missing { path, .. } | ModelReadiness::Corrupted { path, .. } => {
-            println!("transcription model not ready at {}; downloading...", path.display());
+            tracing::info!(path = %path.display(), "transcription model not ready; downloading");
             let final_path = manager.ensure_downloaded().await?;
             let transcriber = WhisperTranscriber::new(&final_path, config.gpu.preference)?;
             report_execution_path(transcriber.capability_report());
-            println!("transcription model downloaded: {}", final_path.display());
+            tracing::info!(path = %final_path.display(), "transcription model downloaded");
             Ok(transcriber)
         }
     }
@@ -121,6 +211,20 @@ async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) -> Result<
 async fn build_linux_runtime(config: &AppConfig) -> Result<runtime::LinuxAppRuntime, StartupError> {
     let transcriber = ensure_model_ready(&config.transcription).await?;
     let output = output::build_linux_output(&config.output)?;
+    Ok(runtime::AppRuntime::new(transcriber, output))
+}
+
+#[cfg(target_os = "macos")]
+async fn build_macos_runtime(config: &AppConfig) -> Result<runtime::MacosAppRuntime, StartupError> {
+    let transcriber = ensure_model_ready(&config.transcription).await?;
+    let output = output::build_macos_output(&config.output)?;
+    Ok(runtime::AppRuntime::new(transcriber, output))
+}
+
+#[cfg(target_os = "windows")]
+async fn build_windows_runtime(config: &AppConfig) -> Result<runtime::WindowsAppRuntime, StartupError> {
+    let transcriber = ensure_model_ready(&config.transcription).await?;
+    let output = output::build_windows_output(&config.output)?;
     Ok(runtime::AppRuntime::new(transcriber, output))
 }
 
@@ -160,11 +264,11 @@ where
 
         match run_single_hotkey_cycle_with_shutdown(adapter, shutdown, HOTKEY_POLL_INTERVAL, &mut handle_event) {
             Ok(CycleControl::Completed(outcome)) => {
-                println!("hotkey cycle delivery outcome: {:?}", outcome);
+                tracing::info!(outcome = ?outcome, "hotkey cycle delivered");
             }
             Ok(CycleControl::Shutdown) => return Ok(()),
             Err(error) => {
-                eprintln!("hotkey cycle failed (continuing daemon loop): {error}");
+                tracing::warn!(%error, "hotkey cycle failed, continuing daemon loop");
                 std::thread::sleep(ERROR_BACKOFF);
             }
         }
@@ -234,14 +338,14 @@ fn report_execution_path(report: &BackendCapabilityReport) {
 
     match report.effective_execution {
         EffectiveExecution::Cpu => {
-            println!(
-                "transcription execution path: cpu (compiled_gpu_backend={}, reason={})",
-                compiled_backend,
-                report.fallback_reason.unwrap_or("none")
+            tracing::info!(
+                compiled_gpu_backend = compiled_backend,
+                reason = report.fallback_reason.unwrap_or("none"),
+                "transcription execution path: cpu",
             );
         }
         EffectiveExecution::Gpu => {
-            println!("transcription execution path: gpu (compiled_gpu_backend={compiled_backend})");
+            tracing::info!(compiled_gpu_backend = compiled_backend, "transcription execution path: gpu",);
         }
     }
 }

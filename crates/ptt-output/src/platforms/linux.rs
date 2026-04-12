@@ -85,8 +85,15 @@ struct X11EnigoKeyboard {
 
 impl X11EnigoKeyboard {
     fn new() -> Result<Self, TextInjectionFailure> {
-        let enigo = Enigo::new(&Settings::default()).map_err(|error| TextInjectionFailure::Unavailable {
-            message: error.to_string(),
+        use enigo::NewConError;
+
+        let enigo = Enigo::new(&Settings::default()).map_err(|error| match error {
+            NewConError::NoPermission => TextInjectionFailure::PermissionDenied {
+                message: error.to_string(),
+            },
+            _ => TextInjectionFailure::Unavailable {
+                message: error.to_string(),
+            },
         })?;
 
         Ok(Self { enigo })
@@ -227,5 +234,19 @@ mod tests {
                 injected_texts: vec!["hello enigo".to_owned()],
             }
         );
+    }
+
+    #[test]
+    fn permission_denied_variant_is_distinct_from_unavailable() {
+        let permission_denied = TextInjectionFailure::PermissionDenied {
+            message: "access denied by X11 server".to_owned(),
+        };
+        let unavailable = TextInjectionFailure::Unavailable {
+            message: "no display connection".to_owned(),
+        };
+
+        assert_ne!(permission_denied, unavailable);
+        assert!(permission_denied.to_string().contains("permission denied"));
+        assert!(unavailable.to_string().contains("unavailable"));
     }
 }

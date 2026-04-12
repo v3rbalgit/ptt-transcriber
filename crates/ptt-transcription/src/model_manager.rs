@@ -146,7 +146,7 @@ impl WhisperModelManager {
     }
 
     fn report_progress(bytes_downloaded: u64, max_download_bytes: u64) {
-        eprintln!("ptt-transcription: downloading whisper model ({bytes_downloaded}/{max_download_bytes} bytes)");
+        tracing::info!(bytes_downloaded, max_download_bytes, "downloading whisper model");
     }
 
     #[cfg(not(target_os = "windows"))]

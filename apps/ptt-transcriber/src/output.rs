@@ -1,6 +1,10 @@
 use ptt_config::{OutputConfig, OutputMode};
 #[cfg(target_os = "linux")]
 use ptt_output::platforms::linux::{EnigoTextInjector, LazyX11ClipboardAdapter};
+#[cfg(target_os = "macos")]
+use ptt_output::platforms::macos::{EnigoTextInjector as MacosEnigoTextInjector, LazyMacosClipboardAdapter};
+#[cfg(target_os = "windows")]
+use ptt_output::platforms::windows::{EnigoTextInjector as WindowsEnigoTextInjector, LazyWindowsClipboardAdapter};
 use ptt_output::{DeliveryMethod, DeliveryMode, DirectInjectorSink, OutputError, OutputSink};
 use ptt_transcription::Transcript;
 
@@ -29,7 +33,7 @@ where
 
 pub fn delivery_mode_from_config(config: &OutputConfig) -> DeliveryMode {
     match config.mode {
-        OutputMode::Inject => DeliveryMode::Inject,
+        OutputMode::Inject => DeliveryMode::InjectWithFallback,
         OutputMode::ClipboardOnly => DeliveryMode::ClipboardOnly,
     }
 }
@@ -41,6 +45,28 @@ pub type LinuxOutputSink = DirectInjectorSink<LazyX11ClipboardAdapter, EnigoText
 pub fn build_linux_output(config: &OutputConfig) -> Result<AppOutput<LinuxOutputSink>, OutputError> {
     let clipboard = LazyX11ClipboardAdapter::new();
     let injector = EnigoTextInjector::new().map_err(OutputError::from)?;
+    let sink = DirectInjectorSink::new(clipboard, injector);
+    Ok(AppOutput::new(sink, delivery_mode_from_config(config)))
+}
+
+#[cfg(target_os = "macos")]
+pub type MacosOutputSink = DirectInjectorSink<LazyMacosClipboardAdapter, MacosEnigoTextInjector>;
+
+#[cfg(target_os = "macos")]
+pub fn build_macos_output(config: &OutputConfig) -> Result<AppOutput<MacosOutputSink>, OutputError> {
+    let clipboard = LazyMacosClipboardAdapter::new();
+    let injector = MacosEnigoTextInjector::new().map_err(OutputError::from)?;
+    let sink = DirectInjectorSink::new(clipboard, injector);
+    Ok(AppOutput::new(sink, delivery_mode_from_config(config)))
+}
+
+#[cfg(target_os = "windows")]
+pub type WindowsOutputSink = DirectInjectorSink<LazyWindowsClipboardAdapter, WindowsEnigoTextInjector>;
+
+#[cfg(target_os = "windows")]
+pub fn build_windows_output(config: &OutputConfig) -> Result<AppOutput<WindowsOutputSink>, OutputError> {
+    let clipboard = LazyWindowsClipboardAdapter::new();
+    let injector = WindowsEnigoTextInjector::new().map_err(OutputError::from)?;
     let sink = DirectInjectorSink::new(clipboard, injector);
     Ok(AppOutput::new(sink, delivery_mode_from_config(config)))
 }
@@ -118,7 +144,7 @@ mod tests {
             mode: OutputMode::Inject,
         };
 
-        assert_eq!(delivery_mode_from_config(&config), DeliveryMode::Inject);
+        assert_eq!(delivery_mode_from_config(&config), DeliveryMode::InjectWithFallback);
     }
 
     #[test]

@@ -46,6 +46,13 @@ where
                 Ok(()) => Ok(DeliveryMethod::TextInjection),
                 Err(error) => Err(OutputError::TextInjection(error)),
             },
+            DeliveryMode::InjectWithFallback => match self.injector.inject_text(transcript.text()) {
+                Ok(()) => Ok(DeliveryMethod::TextInjection),
+                Err(_) => {
+                    self.clipboard.write_text(transcript.text())?;
+                    Ok(DeliveryMethod::ClipboardOnly)
+                }
+            },
         }
     }
 }
@@ -205,5 +212,53 @@ mod tests {
             })
         );
         assert_eq!(sink.clipboard.writes, Vec::<String>::new());
+    }
+
+    #[test]
+    fn inject_with_fallback_succeeds_via_injection_when_available() {
+        let clipboard = FakeClipboard::healthy();
+        let injector = FakeInjector::new(FakeInjectorBehavior::Success);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
+
+        let outcome = sink
+            .deliver(&transcript_fixture(), DeliveryMode::InjectWithFallback)
+            .expect("injection should succeed without touching clipboard");
+
+        assert_eq!(outcome, DeliveryMethod::TextInjection);
+        assert_eq!(sink.injector.calls, 1);
+        assert_eq!(sink.clipboard.writes, Vec::<String>::new());
+    }
+
+    #[test]
+    fn inject_with_fallback_writes_clipboard_when_injection_fails() {
+        let clipboard = FakeClipboard::healthy();
+        let injector = FakeInjector::new(FakeInjectorBehavior::Failed);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
+
+        let outcome = sink
+            .deliver(&transcript_fixture(), DeliveryMode::InjectWithFallback)
+            .expect("clipboard fallback should succeed after injection failure");
+
+        assert_eq!(outcome, DeliveryMethod::ClipboardOnly);
+        assert_eq!(sink.injector.calls, 1);
+        assert_eq!(sink.clipboard.writes, vec!["hello output boundary".to_owned()]);
+    }
+
+    #[test]
+    fn inject_with_fallback_reports_error_when_clipboard_also_fails() {
+        let clipboard = FakeClipboard::with_behavior(FakeClipboardBehavior::WriteFails);
+        let injector = FakeInjector::new(FakeInjectorBehavior::Failed);
+        let mut sink = DirectInjectorSink::new(clipboard, injector);
+
+        let error = sink
+            .deliver(&transcript_fixture(), DeliveryMode::InjectWithFallback)
+            .expect_err("error should surface when both injection and clipboard fail");
+
+        assert_eq!(
+            error,
+            OutputError::Clipboard(ClipboardFailure::Write {
+                message: "clipboard write failed".to_owned(),
+            })
+        );
     }
 }

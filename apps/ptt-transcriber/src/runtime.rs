@@ -5,7 +5,12 @@ use ptt_transcription::{Transcriber, Transcript, TranscriptionError};
 use thiserror::Error;
 
 use crate::output::AppOutput;
+#[cfg(target_os = "linux")]
 use crate::output::LinuxOutputSink;
+#[cfg(target_os = "macos")]
+use crate::output::MacosOutputSink;
+#[cfg(target_os = "windows")]
+use crate::output::WindowsOutputSink;
 
 pub type Result<T> = std::result::Result<T, RuntimeError>;
 
@@ -48,6 +53,12 @@ where
 
 #[cfg(target_os = "linux")]
 pub type LinuxAppRuntime = AppRuntime<WhisperTranscriber, LinuxOutputSink>;
+
+#[cfg(target_os = "macos")]
+pub type MacosAppRuntime = AppRuntime<WhisperTranscriber, MacosOutputSink>;
+
+#[cfg(target_os = "windows")]
+pub type WindowsAppRuntime = AppRuntime<WhisperTranscriber, WindowsOutputSink>;
 
 #[cfg(test)]
 mod tests {
