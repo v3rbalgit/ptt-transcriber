@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::defaults::{
-    default_model, default_model_directory, default_restore_clipboard, default_shortcut, supported_model_max_bytes,
-    supported_model_sha1,
+    default_model, default_model_directory, default_shortcut, supported_model_max_bytes, supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
 
@@ -82,15 +81,6 @@ pub struct AudioConfig {
     pub selected_input_device: Option<String>,
 }
 
-/// Which transcription family to use. The MVP begins with a single backend,
-/// but the enum keeps the boundary explicit from the start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptionBackend {
-    #[default]
-    Local,
-}
-
 /// Runtime preference for how the local backend should use available hardware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -115,9 +105,6 @@ pub struct GpuConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TranscriptionConfig {
-    /// Backend selection stays typed so later expansion does not require a
-    /// breaking config migration.
-    pub backend: TranscriptionBackend,
     /// Model identifier is a simple string for now because model management is
     /// outside the first implementation slice.
     #[serde(default = "default_model")]
@@ -132,7 +119,6 @@ pub struct TranscriptionConfig {
 impl Default for TranscriptionConfig {
     fn default() -> Self {
         Self {
-            backend: TranscriptionBackend::Local,
             model: default_model(),
             model_directory: default_model_directory(),
             gpu: GpuConfig::default(),
@@ -167,29 +153,16 @@ impl TranscriptionConfig {
 #[serde(rename_all = "snake_case")]
 pub enum OutputMode {
     #[default]
-    Paste,
+    Inject,
     ClipboardOnly,
 }
 
 /// Output behavior that later adapters will interpret per platform.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct OutputConfig {
     /// Preferred delivery path for the final transcript.
     pub mode: OutputMode,
-    /// Whether later output implementations should attempt to restore the prior
-    /// clipboard content after a paste-style delivery.
-    #[serde(default = "default_restore_clipboard")]
-    pub restore_clipboard: bool,
-}
-
-impl Default for OutputConfig {
-    fn default() -> Self {
-        Self {
-            mode: OutputMode::Paste,
-            restore_clipboard: default_restore_clipboard(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -202,12 +175,17 @@ mod tests {
 
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
         assert_eq!(config.audio.selected_input_device, None);
-        assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
-        assert_eq!(config.output.mode, OutputMode::Paste);
-        assert!(config.output.restore_clipboard);
+        assert_eq!(config.output.mode, OutputMode::Inject);
+    }
+
+    #[test]
+    fn output_mode_deserializes_inject_variant() {
+        let parsed: OutputConfig = toml::from_str("mode = \"inject\"").expect("inject variant should deserialize");
+
+        assert_eq!(parsed.mode, OutputMode::Inject);
     }
 
     #[test]

@@ -32,7 +32,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
-    use crate::config::{AccelerationPreference, OutputMode, TranscriptionBackend};
+    use crate::config::{AccelerationPreference, OutputMode};
     use crate::error::ConfigValidationError;
 
     #[test]
@@ -40,10 +40,9 @@ mod tests {
         let config = load_from_str("").expect("empty config should deserialize");
 
         assert_eq!(config.hotkey.shortcut, "Ctrl+Shift+Space");
-        assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
-        assert_eq!(config.output.mode, OutputMode::Paste);
+        assert_eq!(config.output.mode, OutputMode::Inject);
     }
 
     #[test]
@@ -57,7 +56,6 @@ mod tests {
                 selected_input_device = "Podcast Mic"
 
                 [transcription]
-                backend = "local"
                 model = "ggml-base.en-q5_0.bin"
 
                 [transcription.gpu]
@@ -65,18 +63,15 @@ mod tests {
 
                 [output]
                 mode = "clipboard_only"
-                restore_clipboard = false
             "#,
         )
         .expect("valid config should load");
 
         assert_eq!(config.hotkey.shortcut, "F9");
         assert_eq!(config.audio.selected_input_device.as_deref(), Some("Podcast Mic"));
-        assert_eq!(config.transcription.backend, TranscriptionBackend::Local);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_0.bin");
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::CpuOnly);
         assert_eq!(config.output.mode, OutputMode::ClipboardOnly);
-        assert!(!config.output.restore_clipboard);
     }
 
     #[test]

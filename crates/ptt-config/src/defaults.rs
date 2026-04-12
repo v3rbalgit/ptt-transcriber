@@ -31,10 +31,6 @@ pub fn supported_model_max_bytes(model: &str) -> Option<u64> {
     }
 }
 
-pub fn default_restore_clipboard() -> bool {
-    true
-}
-
 pub fn default_model_directory() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
