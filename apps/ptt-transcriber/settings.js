@@ -11,6 +11,9 @@ const hotkeyInstruction = document.getElementById('hotkey-instruction');
 
 const outputModeSelect = document.getElementById('output-mode');
 const gpuPreferenceSelect = document.getElementById('gpu-preference');
+const modelAutoSelectSelect = document.getElementById('model-auto-select');
+const modelSelect = document.getElementById('model');
+const languageSelect = document.getElementById('language');
 const loggingModeSelect = document.getElementById('logging-mode');
 
 let isListening = false;
@@ -46,6 +49,12 @@ function formatKey(e) {
 
 function syncCaptureLabel() {
   hotkeyValue.textContent = hotkeyInput.value || 'Click to capture';
+}
+
+function syncModelControls() {
+  const autoSelectEnabled = modelAutoSelectSelect.value === 'true';
+  modelSelect.disabled = autoSelectEnabled;
+  modelSelect.setAttribute('aria-disabled', autoSelectEnabled ? 'true' : 'false');
 }
 
 function handleHotkeyInput(e) {
@@ -108,7 +117,11 @@ function setFormValues(settings) {
   syncCaptureLabel();
   outputModeSelect.value = settings.output_mode;
   gpuPreferenceSelect.value = settings.gpu_preference;
+  modelAutoSelectSelect.value = String(settings.model_auto_select);
+  modelSelect.value = settings.model;
+  languageSelect.value = settings.language;
   loggingModeSelect.value = settings.logging_mode;
+  syncModelControls();
 }
 
 async function loadSettings() {
@@ -140,6 +153,9 @@ async function saveSettings(event) {
     hotkey_shortcut: hotkeyInput.value.trim(),
     output_mode: outputModeSelect.value,
     gpu_preference: gpuPreferenceSelect.value,
+    model_auto_select: modelAutoSelectSelect.value === 'true',
+    model: modelSelect.value,
+    language: languageSelect.value,
     logging_mode: loggingModeSelect.value
   };
 
@@ -153,6 +169,7 @@ async function saveSettings(event) {
 
 form.addEventListener('submit', saveSettings);
 reloadButton.addEventListener('click', loadSettings);
+modelAutoSelectSelect.addEventListener('change', syncModelControls);
 document.getElementById('close-window').addEventListener('click', async () => {
   if (!invoke) {
     return;

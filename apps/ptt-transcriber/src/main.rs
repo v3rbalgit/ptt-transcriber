@@ -16,8 +16,8 @@ use ptt_config::{AppConfig, LoggingConfig, LoggingMode, default_config_path, loa
 use ptt_core::PttEvent;
 use ptt_output::{DeliveryMethod, OutputError};
 use ptt_transcription::{
-    BackendCapabilityReport, EffectiveExecution, ModelReadiness, TranscriptionError, WhisperModelManager,
-    WhisperTranscriber,
+    BackendCapabilityReport, EffectiveExecution, ModelReadiness, ModelSelectionReport, TranscriptionError,
+    WhisperModelManager, WhisperTranscriber, resolve_transcription_config,
 };
 use tauri::{
     Manager,
@@ -351,10 +351,12 @@ fn run_windows_daemon(
 }
 
 async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) -> Result<WhisperTranscriber, StartupError> {
-    let manager = WhisperModelManager::new(config);
+    let (resolved_config, selection_report) = resolve_transcription_config(config);
+    report_model_selection(&selection_report);
+    let manager = WhisperModelManager::new(&resolved_config);
     match manager.probe() {
         ModelReadiness::Ready { path } => {
-            let transcriber = WhisperTranscriber::new(&path, config.gpu.preference)?;
+            let transcriber = WhisperTranscriber::new(&path, &resolved_config)?;
             report_execution_path(transcriber.capability_report());
             tracing::info!(path = %path.display(), "transcription model ready");
             Ok(transcriber)
@@ -362,11 +364,28 @@ async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) -> Result<
         ModelReadiness::Missing { path, .. } | ModelReadiness::Corrupted { path, .. } => {
             tracing::info!(path = %path.display(), "transcription model not ready; downloading");
             let final_path = manager.ensure_downloaded().await?;
-            let transcriber = WhisperTranscriber::new(&final_path, config.gpu.preference)?;
+            let transcriber = WhisperTranscriber::new(&final_path, &resolved_config)?;
             report_execution_path(transcriber.capability_report());
             tracing::info!(path = %final_path.display(), "transcription model downloaded");
             Ok(transcriber)
         }
+    }
+}
+
+fn report_model_selection(report: &ModelSelectionReport) {
+    if report.auto_selected {
+        if let Some(preset) = report.selected_preset {
+            tracing::info!(
+                configured_model = %report.configured_model,
+                selected_model = %report.selected_model,
+                preset = preset.label(),
+                detected_ram_gb = report.detected_ram_gb,
+                gpu_available = report.gpu_available,
+                "transcription model auto-selected"
+            );
+        }
+    } else {
+        tracing::info!(selected_model = %report.selected_model, "using configured transcription model");
     }
 }
 

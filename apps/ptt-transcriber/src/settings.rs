@@ -14,6 +14,9 @@ pub struct SettingsViewModel {
     pub output_mode: OutputMode,
     pub gpu_preference: AccelerationPreference,
     pub logging_mode: LoggingMode,
+    pub model: String,
+    pub model_auto_select: bool,
+    pub language: String,
 }
 
 impl From<&AppConfig> for SettingsViewModel {
@@ -23,6 +26,9 @@ impl From<&AppConfig> for SettingsViewModel {
             output_mode: config.output.mode,
             gpu_preference: config.transcription.gpu.preference,
             logging_mode: config.logging.mode,
+            model: config.transcription.model.clone(),
+            model_auto_select: config.transcription.model_auto_select,
+            language: config.transcription.language.clone(),
         }
     }
 }
@@ -66,6 +72,9 @@ pub fn save_settings(settings: SettingsViewModel) -> Result<SaveSettingsResult, 
     config.hotkey.shortcut = settings.hotkey_shortcut;
     config.output.mode = settings.output_mode;
     config.transcription.gpu.preference = settings.gpu_preference;
+    config.transcription.model = settings.model;
+    config.transcription.model_auto_select = settings.model_auto_select;
+    config.transcription.language = settings.language;
     config.logging = LoggingConfig {
         mode: settings.logging_mode,
         level: config.logging.level,
@@ -106,6 +115,9 @@ mod tests {
         assert_eq!(view.output_mode, config.output.mode);
         assert_eq!(view.gpu_preference, config.transcription.gpu.preference);
         assert_eq!(view.logging_mode, config.logging.mode);
+        assert_eq!(view.model, config.transcription.model);
+        assert_eq!(view.model_auto_select, config.transcription.model_auto_select);
+        assert_eq!(view.language, config.transcription.language);
     }
 
     #[test]
