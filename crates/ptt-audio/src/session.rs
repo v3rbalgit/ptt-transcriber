@@ -1,8 +1,12 @@
+//! Single-recording session accumulator.
+
 use crate::capture::{CapturedAudio, CapturedChunk, validate_sample_layout};
 use crate::error::RecordingSessionError;
 use crate::format::AudioFormat;
 
-/// Holds the raw audio collected for one press-and-hold interaction.
+/// Accumulates audio chunks for one press-and-hold cycle. Enforces that
+/// all chunks share the same format and produces a `CapturedAudio` on
+/// `finish()`. Consuming `finish` prevents reuse -- one session per recording.
 #[derive(Debug, Clone)]
 pub struct RecordingSession {
     format: AudioFormat,
@@ -11,28 +15,31 @@ pub struct RecordingSession {
 
 impl RecordingSession {
     /// Starts a new empty recording session for a single expected audio format.
-    pub fn new(format: AudioFormat) -> Self {
+    pub const fn new(format: AudioFormat) -> Self {
         Self {
             format,
             samples: Vec::new(),
         }
     }
 
-    pub fn format(&self) -> AudioFormat {
+    /// The audio format all chunks must match.
+    pub const fn format(&self) -> AudioFormat {
         self.format
     }
 
-    pub fn is_empty(&self) -> bool {
+    /// Whether any samples have been pushed yet.
+    pub const fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
 
-    pub fn sample_count(&self) -> usize {
+    /// Total number of samples accumulated so far.
+    pub const fn sample_count(&self) -> usize {
         self.samples.len()
     }
 
     /// Appends one chunk of device output to the session after validating that
     /// the chunk belongs to the same recording contract.
-    pub fn push_chunk(&mut self, chunk: CapturedChunk) -> Result<(), RecordingSessionError> {
+    pub fn push_chunk(&mut self, chunk: &CapturedChunk) -> Result<(), RecordingSessionError> {
         if chunk.format() != self.format {
             return Err(RecordingSessionError::ChunkFormatMismatch {
                 expected: self.format,
@@ -76,10 +83,10 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         session
-            .push_chunk(CapturedChunk::try_new(format, vec![0.1, 0.2]).expect("chunk should be valid"))
+            .push_chunk(&CapturedChunk::try_new(format, vec![0.1, 0.2]).expect("chunk should be valid"))
             .expect("first chunk should append");
         session
-            .push_chunk(CapturedChunk::try_new(format, vec![0.3, 0.4]).expect("chunk should be valid"))
+            .push_chunk(&CapturedChunk::try_new(format, vec![0.3, 0.4]).expect("chunk should be valid"))
             .expect("second chunk should append");
 
         let captured = session.finish().expect("session should finish");
@@ -93,7 +100,7 @@ mod tests {
         let mut session = RecordingSession::new(session_format);
 
         let error = session
-            .push_chunk(CapturedChunk::try_new(chunk_format, vec![0.1]).expect("chunk should be valid"))
+            .push_chunk(&CapturedChunk::try_new(chunk_format, vec![0.1]).expect("chunk should be valid"))
             .expect_err("mismatched chunk should be rejected");
 
         assert_eq!(
@@ -111,7 +118,7 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         let error = session
-            .push_chunk(CapturedChunk::new_unchecked(format, Vec::new()))
+            .push_chunk(&CapturedChunk::new_unchecked(format, Vec::new()))
             .expect_err("empty chunk should be rejected");
 
         assert_eq!(error, RecordingSessionError::InvalidData(AudioDataError::EmptySamples));
@@ -123,7 +130,7 @@ mod tests {
         let mut session = RecordingSession::new(format);
 
         let error = session
-            .push_chunk(CapturedChunk::new_unchecked(format, vec![0.1, 0.2, 0.3]))
+            .push_chunk(&CapturedChunk::new_unchecked(format, vec![0.1, 0.2, 0.3]))
             .expect_err("misaligned sample buffer should fail");
 
         assert_eq!(
@@ -140,7 +147,7 @@ mod tests {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
         let mut session = RecordingSession::new(format);
         session
-            .push_chunk(CapturedChunk::try_new(format, vec![0.0, -0.5, 0.5]).expect("chunk should be valid"))
+            .push_chunk(&CapturedChunk::try_new(format, vec![0.0, -0.5, 0.5]).expect("chunk should be valid"))
             .expect("chunk should append");
 
         let captured = session.finish().expect("session should finish");

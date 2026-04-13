@@ -1,7 +1,14 @@
+//! Raw audio capture types.
+//!
+//! `CapturedChunk` represents a single OS audio callback's worth of samples
+//! (pushed into a `RecordingSession` as they arrive). `CapturedAudio` is the
+//! validated output of a finished session, ready for normalization.
+
 use crate::error::AudioDataError;
 use crate::format::AudioFormat;
 
-/// A chunk of samples emitted during one in-progress recording session.
+/// A single buffer of samples from one OS audio callback. Pushed into a
+/// `RecordingSession` as the device delivers data; not meaningful on its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CapturedChunk {
     format: AudioFormat,
@@ -15,20 +22,23 @@ impl CapturedChunk {
         Ok(Self { format, samples })
     }
 
-    pub(crate) fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
+    pub(crate) const fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
         Self { format, samples }
     }
 
-    pub fn format(&self) -> AudioFormat {
+    /// The audio format of this chunk.
+    pub const fn format(&self) -> AudioFormat {
         self.format
     }
 
+    /// The raw PCM sample buffer.
     pub fn samples(&self) -> &[f32] {
         &self.samples
     }
 }
 
-/// Raw captured audio collected across one finished recording session.
+/// All samples from a completed recording session. Owns the full sample
+/// buffer and is consumed by `normalize()` to produce `NormalizedAudio`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CapturedAudio {
     format: AudioFormat,
@@ -42,18 +52,21 @@ impl CapturedAudio {
         Ok(Self { format, samples })
     }
 
-    pub(crate) fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
+    pub(crate) const fn new_unchecked(format: AudioFormat, samples: Vec<f32>) -> Self {
         Self { format, samples }
     }
 
-    pub fn format(&self) -> AudioFormat {
+    /// The audio format of this captured audio.
+    pub const fn format(&self) -> AudioFormat {
         self.format
     }
 
+    /// The raw PCM sample buffer.
     pub fn samples(&self) -> &[f32] {
         &self.samples
     }
 
+    /// Consumes self and returns the owned sample buffer.
     pub fn into_samples(self) -> Vec<f32> {
         self.samples
     }

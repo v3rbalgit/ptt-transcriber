@@ -1,3 +1,10 @@
+//! CPAL-backed audio recorder with pre-roll buffering.
+//!
+//! Maintains a continuously-running OS audio stream that feeds a circular
+//! pre-roll buffer. When `start_recording()` is called, the pre-roll samples
+//! are copied into a new `RecordingSession` so the transcript captures speech
+//! that began slightly before the hotkey was pressed (400 ms look-back).
+
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -11,8 +18,13 @@ use crate::format::{AudioFormat, NORMALIZED_CHANNELS, NORMALIZED_SAMPLE_RATE_HZ}
 use crate::normalize::{NormalizedAudio, normalize};
 use crate::session::RecordingSession;
 
+/// Grace period after `start_recording()` to wait for at least one OS
+/// audio callback before declaring the capture empty.
 const INITIAL_CAPTURE_GRACE: Duration = Duration::from_millis(150);
+/// Extra time after `stop_recording()` to collect any OS audio callback
+/// that was in flight when the hotkey was released.
 const POST_RELEASE_TAIL: Duration = Duration::from_millis(250);
+/// How much audio to keep in the circular buffer before a recording starts.
 const PRE_ROLL_DURATION: Duration = Duration::from_millis(400);
 const CAPTURE_WAIT_POLL: Duration = Duration::from_millis(10);
 
@@ -29,7 +41,8 @@ pub struct CpalRecorder {
 }
 
 impl CpalRecorder {
-    pub fn new() -> Self {
+    /// Creates a new idle recorder with no active stream.
+    pub const fn new() -> Self {
         Self {
             stream: None,
             state: None,
@@ -37,10 +50,15 @@ impl CpalRecorder {
         }
     }
 
+    /// Starts the OS audio stream and fills the pre-roll buffer without
+    /// beginning a recording session. Call once during startup so the first
+    /// hotkey press doesn't hit a cold-start gap.
     pub fn warmup_capture(&mut self) -> Result<(), CpalRecorderError> {
         self.ensure_stream_started().map(|_| ())
     }
 
+    /// Begins a new recording session, seeding it with the pre-roll buffer.
+    /// Fails if a session is already in progress.
     pub fn start_recording(&mut self) -> Result<(), CpalRecorderError> {
         self.ensure_stream_started()?;
 
@@ -57,6 +75,9 @@ impl CpalRecorder {
         Ok(())
     }
 
+    /// Ends the active session and returns normalized audio ready for
+    /// transcription. Waits briefly for any in-flight OS audio callback
+    /// (post-release tail) before finalizing the session.
     pub fn stop_recording(&mut self) -> Result<NormalizedAudio, CpalRecorderError> {
         let state = Arc::clone(self.state.as_ref().ok_or(CpalRecorderError::NotRecording)?);
         wait_for_initial_capture(&state, INITIAL_CAPTURE_GRACE, CAPTURE_WAIT_POLL);
@@ -72,9 +93,10 @@ impl CpalRecorder {
 
         let session = state.session.take().ok_or(CpalRecorderError::NotRecording)?;
         let captured = session.finish()?;
-        normalize(captured).map_err(CpalRecorderError::from)
+        normalize(&captured).map_err(CpalRecorderError::from)
     }
 
+    /// Whether a recording session is currently active.
     pub fn is_recording(&self) -> bool {
         self.state
             .as_ref()
@@ -95,7 +117,7 @@ impl CpalRecorder {
         let pre_roll_capacity = pre_roll_capacity_samples(capture_format.sample_rate_hz(), PRE_ROLL_DURATION);
         let state = Arc::new(Mutex::new(CaptureState::new(capture_format, pre_roll_capacity)));
 
-        let stream = build_stream(&device, &selected, Arc::clone(&state))?;
+        let stream = build_stream(&device, &selected, &state)?;
         stream.play().map_err(CpalRecorderError::play_stream)?;
 
         self.capture_format = Some(capture_format);
@@ -176,7 +198,7 @@ impl CaptureState {
         if !self.pre_roll_samples.is_empty() {
             let pre_roll = self.pre_roll_samples.iter().copied().collect::<Vec<_>>();
             session
-                .push_chunk(CapturedChunk::new_unchecked(self.format, pre_roll))
+                .push_chunk(&CapturedChunk::new_unchecked(self.format, pre_roll))
                 .expect("pre-roll samples should match the warmed capture format");
         }
         self.session = Some(session);
@@ -192,7 +214,7 @@ impl CaptureState {
     }
 }
 
-fn pre_roll_capacity_samples(sample_rate_hz: u32, duration: Duration) -> usize {
+const fn pre_roll_capacity_samples(sample_rate_hz: u32, duration: Duration) -> usize {
     ((sample_rate_hz as u128 * duration.as_millis()) / 1_000) as usize
 }
 
@@ -245,7 +267,7 @@ fn select_supported_config(device: &cpal::Device) -> Result<InputStreamConfig, C
     })
 }
 
-fn sample_format_rank(sample_format: SampleFormat) -> u8 {
+const fn sample_format_rank(sample_format: SampleFormat) -> u8 {
     match sample_format {
         SampleFormat::F32 => 0,
         SampleFormat::I16 => 1,
@@ -257,7 +279,7 @@ fn sample_format_rank(sample_format: SampleFormat) -> u8 {
 fn build_stream(
     device: &cpal::Device,
     selected: &InputStreamConfig,
-    state: Arc<Mutex<CaptureState>>,
+    state: &Arc<Mutex<CaptureState>>,
 ) -> Result<Stream, CpalRecorderError> {
     match selected.sample_format {
         SampleFormat::F32 => build_typed_input_stream::<f32, _>(device, selected, state, mix_to_mono_f32),
@@ -272,14 +294,14 @@ fn build_stream(
 fn build_typed_input_stream<T, F>(
     device: &cpal::Device,
     selected: &InputStreamConfig,
-    state: Arc<Mutex<CaptureState>>,
+    state: &Arc<Mutex<CaptureState>>,
     convert: F,
 ) -> Result<Stream, CpalRecorderError>
 where
     T: SizedSample,
     F: Fn(&[T], u16) -> Result<Vec<f32>, CpalRecorderError> + Send + Copy + 'static,
 {
-    let callback_state = Arc::clone(&state);
+    let callback_state = Arc::clone(state);
     let input_channels = selected.input_channels;
 
     device
@@ -289,7 +311,7 @@ where
                 Ok(mono) => push_mono_chunk(&callback_state, mono),
                 Err(error) => store_runtime_error(&callback_state, error),
             },
-            stream_error_handler(&state),
+            stream_error_handler(state),
             None,
         )
         .map_err(CpalRecorderError::build_stream)
@@ -341,9 +363,8 @@ fn mix_to_mono_f32(data: &[f32], input_channels: u16) -> Result<Vec<f32>, CpalRe
 }
 
 fn push_mono_chunk(state: &Arc<Mutex<CaptureState>>, mono: Vec<f32>) {
-    let mut state = match state.lock() {
-        Ok(state) => state,
-        Err(_) => return,
+    let Ok(mut state) = state.lock() else {
+        return;
     };
 
     if state.runtime_error.is_some() {
@@ -358,7 +379,7 @@ fn push_mono_chunk(state: &Arc<Mutex<CaptureState>>, mono: Vec<f32>) {
 
     let format = session.format();
 
-    if let Err(error) = session.push_chunk(CapturedChunk::new_unchecked(format, mono)) {
+    if let Err(error) = session.push_chunk(&CapturedChunk::new_unchecked(format, mono)) {
         state.runtime_error = Some(CpalRecorderError::Session(error));
     }
 }

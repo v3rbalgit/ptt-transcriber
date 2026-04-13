@@ -35,20 +35,26 @@ const fn short_dictation_tuning_profile() -> DictationTuningProfile {
 /// Effective execution path selected for this backend instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EffectiveExecution {
+    /// Inference runs on the CPU.
     Cpu,
+    /// Inference runs on a GPU via CUDA, Metal, or Vulkan.
     Gpu,
 }
 
 /// Startup capability report for the current build and runtime preference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendCapabilityReport {
+    /// GPU backend compiled into this binary, or `None` for CPU-only builds.
     pub compiled_gpu_backend: Option<&'static str>,
+    /// User-configured acceleration preference.
     pub preference: AccelerationPreference,
+    /// The execution path actually active for this instance.
     pub effective_execution: EffectiveExecution,
+    /// Why GPU was not used, or `None` when GPU is active.
     pub fallback_reason: Option<&'static str>,
 }
 
-fn compiled_gpu_backend() -> Option<&'static str> {
+const fn compiled_gpu_backend() -> Option<&'static str> {
     if cfg!(feature = "gpu-cuda") {
         Some("cuda")
     } else if cfg!(feature = "gpu-metal") {
@@ -60,7 +66,7 @@ fn compiled_gpu_backend() -> Option<&'static str> {
     }
 }
 
-fn capability_report(preference: AccelerationPreference) -> BackendCapabilityReport {
+const fn capability_report(preference: AccelerationPreference) -> BackendCapabilityReport {
     let compiled_backend = compiled_gpu_backend();
 
     match preference {
@@ -148,13 +154,13 @@ impl WhisperTranscriber {
     }
 
     /// Reports the selected execution path for this backend instance.
-    pub fn capability_report(&self) -> &BackendCapabilityReport {
+    pub const fn capability_report(&self) -> &BackendCapabilityReport {
         &self.capability_report
     }
 
     /// Returns whether the backend has already paid its one-time setup cost via
     /// an explicit warmup call or a first successful transcription path.
-    pub fn is_warmed_up(&self) -> bool {
+    pub const fn is_warmed_up(&self) -> bool {
         self.warmed_up
     }
 
@@ -168,7 +174,7 @@ impl WhisperTranscriber {
         Ok(())
     }
 
-    fn params_for_language<'a>(&'a self, language: Option<&'a str>) -> FullParams<'a, 'a> {
+    fn params_for_language(language: Option<&str>) -> FullParams<'_, '_> {
         let tuning = short_dictation_tuning_profile();
         let mut params = FullParams::new(SamplingStrategy::Greedy {
             best_of: tuning.greedy_best_of,
@@ -217,7 +223,7 @@ impl Transcriber for WhisperTranscriber {
         let mut state = self.context.create_state().map_err(TranscriptionError::backend_failure)?;
 
         state
-            .full(self.params_for_language(Some(&selected_language)), audio.samples())
+            .full(Self::params_for_language(Some(&selected_language)), audio.samples())
             .map_err(|error| match error {
                 whisper_rs::WhisperError::NoSamples => TranscriptionError::invalid_audio("audio buffer is empty"),
                 other => TranscriptionError::backend_failure(other),

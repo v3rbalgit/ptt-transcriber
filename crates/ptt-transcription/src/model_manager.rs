@@ -1,3 +1,10 @@
+//! Local model acquisition and readiness management.
+//!
+//! Separates the lightweight readiness probe (file existence + SHA-1) from
+//! the heavyweight model load. This lets the daemon check readiness at startup
+//! without paying the model-init cost, and download on first run before
+//! constructing `WhisperTranscriber`.
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,15 +20,39 @@ use crate::WhisperTranscriber;
 
 const WHISPER_CPP_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 
-/// Readiness state for the local Whisper model artifact.
+/// Result of a lightweight readiness probe on the local model file.
+///
+/// `Ready` means the transcriber can be constructed immediately. `Missing`
+/// provides the download URL. `Corrupted` means the file exists but failed
+/// SHA-1 -- the manager will remove and re-download on the next
+/// `ensure_downloaded` call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelReadiness {
-    Ready { path: PathBuf },
-    Missing { path: PathBuf, download_url: String },
-    Corrupted { path: PathBuf, reason: String },
+    /// Model file exists and SHA-1 matches.
+    Ready {
+        /// Verified path to the model file.
+        path: PathBuf,
+    },
+    /// Model file does not exist.
+    Missing {
+        /// Path where the model should be placed.
+        path: PathBuf,
+        /// URL to download the model from.
+        download_url: String,
+    },
+    /// Model file exists but failed SHA-1 verification.
+    Corrupted {
+        /// Path of the corrupted file.
+        path: PathBuf,
+        /// Description of the integrity failure.
+        reason: String,
+    },
 }
 
-/// Owns local model acquisition and readiness probing for the Whisper backend.
+/// Manages local model acquisition, SHA-1 verification, and readiness
+/// probing. Downloads stream through SHA-1 simultaneously (no second pass),
+/// and only rename the `.part` file to the final path after the checksum
+/// matches.
 #[derive(Debug, Clone)]
 pub struct WhisperModelManager {
     model_path: PathBuf,
@@ -31,12 +62,11 @@ pub struct WhisperModelManager {
 }
 
 impl WhisperModelManager {
+    /// Constructs a manager from config, deriving the download URL and size budget.
     pub fn new(config: &TranscriptionConfig) -> Self {
         let model_path = config.resolved_model_path();
         let file_name = model_path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "model.bin".to_owned());
+            .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
 
         Self {
             model_path,
@@ -56,20 +86,21 @@ impl WhisperModelManager {
         self
     }
 
+    /// Local path where the model file is stored or expected.
     pub fn model_path(&self) -> &Path {
         &self.model_path
     }
 
+    /// Temporary `.part` path used while a download is in progress.
     pub fn partial_download_path(&self) -> PathBuf {
         let file_name = self
             .model_path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "model.bin".to_owned());
+            .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
 
         self.model_path.with_file_name(format!("{file_name}.part"))
     }
 
+    /// HuggingFace URL for downloading this model.
     pub fn download_url(&self) -> &str {
         &self.download_url
     }
@@ -111,9 +142,7 @@ impl WhisperModelManager {
         let config = TranscriptionConfig {
             model: self
                 .model_path
-                .file_name()
-                .map(|value| value.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "model.bin".to_owned()),
+                .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned()),
             language: "en".to_owned(),
             model_auto_select: false,
             model_directory: self.model_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf(),
@@ -142,7 +171,7 @@ impl WhisperModelManager {
             if bytes_read == 0 {
                 break;
             }
-            hasher.update(&buffer[..bytes_read]);
+            hasher.update(buffer.get(..bytes_read).expect("bytes_read <= buffer.len()"));
         }
         let actual = Self::sha1_hex(&hasher.finalize());
         Ok(actual == self.expected_sha1)
@@ -180,6 +209,7 @@ impl WhisperModelManager {
         Ok(())
     }
 
+    /// Removes any leftover `.part` file from a previous interrupted download.
     pub async fn cleanup_partial_download(&self) -> Result<()> {
         let partial_path = self.partial_download_path();
         match tokio::fs::remove_file(&partial_path).await {
@@ -193,6 +223,7 @@ impl WhisperModelManager {
         Ok(())
     }
 
+    /// Downloads the model if missing or corrupted, verifying SHA-1 on the fly.
     pub async fn ensure_downloaded(&self) -> Result<PathBuf> {
         if let Some(parent) = self.model_path.parent() {
             tokio::fs::create_dir_all(parent)
