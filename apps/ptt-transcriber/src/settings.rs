@@ -1,3 +1,9 @@
+//! Tauri IPC commands for the settings window.
+//!
+//! The settings UI loads and saves the TOML config via these commands.
+//! Changes require an app restart because the daemon thread captures its
+//! config at startup and does not watch for live changes.
+
 use std::str::FromStr;
 
 use global_hotkey::hotkey::HotKey;
@@ -8,6 +14,11 @@ use ptt_config::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Flat projection of `AppConfig` fields exposed to the settings UI.
+///
+/// Only includes fields the user can edit through the GUI. Intentionally
+/// omits derived/internal values (file paths, log level) that are either
+/// computed or too advanced for the settings panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsViewModel {
     pub hotkey_shortcut: String,
@@ -33,6 +44,7 @@ impl From<&AppConfig> for SettingsViewModel {
     }
 }
 
+/// Response sent back to the settings UI after a successful save.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveSettingsResult {
     pub message: String,
@@ -49,6 +61,8 @@ pub enum SettingsError {
     InvalidHotkey { shortcut: String, message: String },
 }
 
+/// Serializes as a plain string for Tauri IPC -- the frontend displays
+/// the error message directly, not structured error data.
 impl Serialize for SettingsError {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -89,6 +103,7 @@ pub fn save_settings(settings: SettingsViewModel) -> Result<SaveSettingsResult, 
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "tauri command handler requires owned WebviewWindow")]
 pub fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
 }

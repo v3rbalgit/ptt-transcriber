@@ -1,5 +1,16 @@
+//! System tray status presentation.
+//!
+//! Maps the daemon's internal state to user-visible tray labels, tooltips,
+//! and icons. This module owns no state itself -- it is a pure mapping from
+//! `ShellStatus` to presentation values consumed by the Tauri tray shell.
+
 use tauri::image::Image;
 
+/// Current state of the daemon as presented in the system tray.
+///
+/// Each variant carries a status label (shown in the tray menu), a tooltip
+/// (shown on hover), and a distinct icon so the user can tell at a glance
+/// whether the app is idle, actively recording, or needs attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellStatus {
     Initializing,
@@ -10,7 +21,7 @@ pub enum ShellStatus {
 }
 
 impl ShellStatus {
-    pub fn status_label(self) -> &'static str {
+    pub const fn status_label(self) -> &'static str {
         match self {
             Self::Initializing => "Status: initializing",
             Self::Ready => "Status: waiting for hotkey",
@@ -20,7 +31,7 @@ impl ShellStatus {
         }
     }
 
-    pub fn tooltip(self) -> &'static str {
+    pub const fn tooltip(self) -> &'static str {
         match self {
             Self::Initializing => "ptt-transcriber: initializing",
             Self::Ready => "ptt-transcriber: ready",

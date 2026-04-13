@@ -1,12 +1,18 @@
+//! Audio format constants and validation.
+
 use crate::error::AudioDataError;
 
-/// The canonical sample rate expected by the later transcription boundary.
+/// 16 kHz -- the sample rate Whisper was trained on. All captured audio is
+/// resampled to this rate before transcription.
 pub const NORMALIZED_SAMPLE_RATE_HZ: u32 = 16_000;
 
-/// The canonical channel count expected by the later transcription boundary.
+/// Mono -- Whisper expects single-channel input. Multi-channel recordings
+/// are downmixed during normalization.
 pub const NORMALIZED_CHANNELS: u16 = 1;
 
-/// Audio format metadata shared across raw capture and normalized handoff.
+/// Sample rate + channel count pair used to validate and interpret raw PCM
+/// buffers. Rejects zero values at construction so downstream code can
+/// safely divide by sample rate or channel count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioFormat {
     sample_rate_hz: u32,
@@ -15,7 +21,7 @@ pub struct AudioFormat {
 
 impl AudioFormat {
     /// Creates a validated audio format description.
-    pub fn new(sample_rate_hz: u32, channels: u16) -> Result<Self, AudioDataError> {
+    pub const fn new(sample_rate_hz: u32, channels: u16) -> Result<Self, AudioDataError> {
         if sample_rate_hz == 0 {
             return Err(AudioDataError::InvalidSampleRate);
         }
@@ -30,15 +36,19 @@ impl AudioFormat {
         })
     }
 
-    pub fn sample_rate_hz(&self) -> u32 {
+    /// The sample rate in Hz.
+    pub const fn sample_rate_hz(&self) -> u32 {
         self.sample_rate_hz
     }
 
-    pub fn channels(&self) -> u16 {
+    /// The number of audio channels.
+    pub const fn channels(&self) -> u16 {
         self.channels
     }
 
-    pub fn is_normalized_target(&self) -> bool {
+    /// Returns `true` if this format already matches the Whisper target
+    /// (16 kHz mono), allowing the normalizer to skip resampling.
+    pub const fn is_normalized_target(&self) -> bool {
         self.sample_rate_hz == NORMALIZED_SAMPLE_RATE_HZ && self.channels == NORMALIZED_CHANNELS
     }
 }

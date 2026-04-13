@@ -1,24 +1,41 @@
 use crate::state::PttState;
 
 /// Domain events emitted by the app's hotkey adapter.
+///
+/// The adapter is responsible for translating OS-level key notifications into
+/// these two values; the core never touches platform APIs directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PttEvent {
+    /// The configured hotkey transitioned from up to down.
     HotkeyPressed,
+    /// The configured hotkey transitioned from down to up.
     HotkeyReleased,
 }
 
 /// Domain actions requested by the state machine.
+///
+/// Callers must drive the corresponding adapter side-effect after every
+/// transition that returns a non-`Noop` action; ignoring an action will leave
+/// the recorder and state machine out of sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PttAction {
+    /// Instruct the audio adapter to begin capturing samples.
     StartRecording,
+    /// Instruct the audio adapter to stop capturing and flush the buffer.
     StopRecording,
+    /// No side-effect is required; the event was redundant for the current state.
     Noop,
 }
 
 /// Pure transition result containing the next state and requested action.
+///
+/// Both fields are always populated; callers should apply `action` before
+/// storing `next_state` so the recorder and state never disagree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transition {
+    /// The state the machine should move to after this event.
     pub next_state: PttState,
+    /// The side-effect the caller must perform as a result of the transition.
     pub action: PttAction,
 }
 
@@ -26,7 +43,7 @@ pub struct Transition {
 ///
 /// Keeping this function pure ensures adapter work cannot hide bugs in the core
 /// press/release logic.
-pub fn transition(state: PttState, event: PttEvent) -> Transition {
+pub const fn transition(state: PttState, event: PttEvent) -> Transition {
     match (state, event) {
         (PttState::Idle, PttEvent::HotkeyPressed) => Transition {
             next_state: PttState::Recording,

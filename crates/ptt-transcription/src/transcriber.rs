@@ -1,10 +1,23 @@
+//! Core transcription trait and its test-support fake.
+
 use ptt_audio::NormalizedAudio;
 
 use crate::error::Result;
 use crate::transcript::Transcript;
 
-/// Narrow transcription boundary used by the daemon and later adapters.
+/// The single synchronous boundary between audio capture and produced text.
+///
+/// Keeping the trait `&mut self` (rather than `&self`) gives implementations
+/// the freedom to update internal state between calls — e.g. tracking warmup
+/// status or accumulating per-call timing — without requiring interior
+/// mutability. Callers must therefore hold an exclusive reference during
+/// transcription, which aligns with the daemon's single-threaded dispatch loop.
+///
+/// The trait is intentionally narrow: it takes already-normalised audio and
+/// returns a validated [`Transcript`], delegating all model lifecycle (download,
+/// initialisation, warmup) to the concrete type.
 pub trait Transcriber: Send {
+    /// Runs the backend on normalized audio and returns a validated transcript.
     fn transcribe(&mut self, audio: &NormalizedAudio) -> Result<Transcript>;
 }
 
@@ -76,7 +89,7 @@ mod tests {
         let captured =
             CapturedAudio::try_new(format, vec![0.0, 0.25, -0.25, 0.5]).expect("audio fixture should be valid");
 
-        normalize(captured).expect("fixture audio should normalize")
+        normalize(&captured).expect("fixture audio should normalize")
     }
 
     #[test]

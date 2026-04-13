@@ -1,3 +1,8 @@
+//! OS shell actions triggered from the tray menu.
+//!
+//! The launcher is injected as a closure so the "open folder" behavior
+//! can be tested without spawning real processes.
+
 use std::path::PathBuf;
 use std::process::Command;
 
