@@ -46,12 +46,12 @@ The goal is orchestration confidence, not device realism.
 
 Real OS integration must be validated manually at the edge because global hotkeys, microphone permissions, and text insertion depend on the runtime environment.
 
-Current smoke-test target:
+Validated smoke-test targets:
 - **Linux X11** -- the reference platform with full end-to-end validation, including the minimal Tauri tray shell
+- **macOS** -- validated on Apple Silicon (M4) with Metal GPU, full pipeline working
 
-Platforms with adapter code but no smoke-test validation yet:
-- macOS (hotkey, output, runtime builder exist; not tested on real hardware)
-- Windows (hotkey, output, runtime builder exist; not tested on real hardware)
+Platforms with full daemon wiring but no smoke-test validation yet:
+- Windows (hotkey, output, runtime builder, daemon thread all wired; not tested on real hardware)
 
 ## Test matrix by component
 
@@ -174,7 +174,7 @@ Current validated matrix:
 - `cargo test -p ptt-transcription --no-default-features`
 - `cargo test -p ptt-transcription --features gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
 - `cargo test -p ptt-transcription --features gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
-- Metal validation pending on macOS
+- `cargo test -p ptt-transcription --features gpu-metal` on macOS (validated on Apple Silicon M4)
 
 ## Linux X11 output delivery testing
 
@@ -195,7 +195,7 @@ Each supported platform should eventually verify:
 6. transcript is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
-Currently only Linux X11 can run all seven steps. Linux also has a working minimal Tauri shell that should be included in smoke checks. macOS and Windows have hotkey, output, and runtime code but have not been smoke-tested on real hardware.
+Linux X11 and macOS can run all seven steps. Both have a working minimal Tauri shell included in smoke checks. Windows has full daemon wiring but has not been smoke-tested on real hardware.
 
 ## UX layer verification (current shell + upcoming richer phases)
 
@@ -263,7 +263,7 @@ Manual smoke checks:
 
 ### Platform smoke-test checklist (for parity validation)
 
-When macOS and Windows reach the smoke-test phase, each platform verifies the same seven steps:
+When Windows reaches the smoke-test phase, it verifies the same seven steps:
 
 1. daemon starts cleanly
 2. hotkey registers successfully
@@ -275,8 +275,8 @@ When macOS and Windows reach the smoke-test phase, each platform verifies the sa
 
 Plus platform-specific checks:
 
-- macOS: accessibility permission prompt appears and is handled
-- macOS: Metal GPU path produces correct transcripts
+- macOS: accessibility permission prompt appears and is handled ✅
+- macOS: Metal GPU path produces correct transcripts ✅
 - Windows: CUDA/Vulkan GPU paths produce correct transcripts
 - All: tray icon appears and menu actions work
 

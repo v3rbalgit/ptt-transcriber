@@ -8,7 +8,7 @@
 
 The main architectural goal is to isolate the OS-facing parts of the system from the domain flow so the core behavior stays testable without depending on actual keyboard hooks, microphones, or desktop sessions.
 
-The core pipeline is wired end to end on Linux X11: real hotkey adapter, real daemon loop, structured logging, and a minimal Tauri tray shell. macOS and Windows have hotkey adapters, output adapters, and runtime builders in code but have not been smoke-tested on real hardware. The next major work is richer tray/window UX, followed by platform parity validation and release hardening.
+The core pipeline is wired end to end on all three target platforms: real hotkey adapter, threaded daemon loop with tray status updates, structured logging, and a minimal Tauri tray shell. Linux X11 and macOS are validated end-to-end (macOS on Apple Silicon M4 with Metal GPU). Windows is code-complete with full daemon wiring and pending smoke testing on real hardware. The next major work is Windows validation, richer tray/window UX, and release hardening.
 
 ## Key decisions
 
@@ -98,7 +98,7 @@ GPU acceleration is a first-class path where available, not an afterthought:
 - no-default-features boundary for `ptt-transcription`
 - CUDA build on Linux with `CMAKE_CUDA_ARCHITECTURES=86-real`
 - Vulkan build on Linux with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
-- Metal remains deferred to macOS validation (not buildable on Linux)
+- Metal build on macOS with `--features=gpu-metal`
 
 ### Output adapter
 
@@ -110,24 +110,24 @@ All three platforms have adapter implementations:
 - **macOS**: enigo for native text injection, arboard for clipboard-only mode
 - **Windows**: enigo for native text injection, arboard for clipboard-only mode
 
-macOS and Windows adapters compile and pass unit tests but have not been smoke-tested on real hardware.
+macOS adapters are validated end-to-end on Apple Silicon. Windows adapters compile and pass unit tests but have not been smoke-tested on real hardware.
 
 ### Current desktop shell
 
-The current Linux X11 build already runs inside a minimal tray-first desktop shell. Today it provides:
+All three platforms run inside a minimal tray-first Tauri desktop shell. Today it provides:
 
 - a hidden main window
 - a tray / menu-bar entry point
 - startup status reporting through the tray menu and tooltip
 - a quit action
 - single-instance enforcement
+- a dedicated settings window with restart-required save flow
+- Help / About window
 
 ### Next UX phases
 
 The next shell phases add:
 
-- a system tray / menu-bar entry point
-- a dedicated settings window
 - a visual recording indicator
 - optional audio cues
 
@@ -177,15 +177,15 @@ Invariants:
 
 ### Linux X11
 
-The reference platform. Full adapter wiring exists for hotkey (global-hotkey), output (enigo + arboard), daemon loop, structured logging, warmed capture, and the minimal Tauri tray shell. End-to-end tested.
+The reference platform. Full adapter wiring exists for hotkey (global-hotkey), output (enigo + arboard), daemon loop, structured logging, warmed capture, and the minimal Tauri tray shell. End-to-end validated.
 
 ### macOS
 
-Has hotkey, output, and runtime builder code in the binary. Needs explicit handling for microphone and accessibility permissions. Metal GPU validation is pending. These adapters have not been smoke-tested on real macOS hardware yet.
+Full daemon wiring: threaded daemon loop with tray status updates, hotkey adapter, output adapters, Metal GPU acceleration. End-to-end validated on Apple Silicon (M4). Metal GPU path confirmed working.
 
 ### Windows
 
-Has hotkey, output, and runtime builder code in the binary. These adapters have not been smoke-tested on real Windows hardware yet.
+Full daemon wiring: threaded daemon loop with tray status updates, hotkey adapter, output adapters, CUDA/Vulkan GPU support. Code-complete but not yet smoke-tested on real Windows hardware.
 
 ## Failure handling
 

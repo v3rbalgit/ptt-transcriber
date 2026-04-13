@@ -17,17 +17,17 @@ The product should feel like a background utility: hold a shortcut, speak, relea
 
 ## Current state of the flow
 
-All six steps work on Linux X11. The daemon starts, registers a global hotkey via `global-hotkey`, drives the push-to-talk state machine, records audio with CPAL, transcribes with `whisper-rs`, and delivers text via enigo (native injection) or arboard (clipboard-only mode). The binary now runs inside a minimal Tauri tray shell and the full pipeline works end-to-end in manual Linux testing.
+All six steps work on Linux X11 and macOS. The daemon starts, registers a global hotkey via `global-hotkey`, drives the push-to-talk state machine, records audio with CPAL, transcribes with `whisper-rs`, and delivers text via enigo (native injection) or arboard (clipboard-only mode). The binary runs inside a minimal Tauri tray shell and the full pipeline works end-to-end on both Linux X11 and macOS (Apple Silicon M4 with Metal GPU).
 
-The daemon loop stays alive across multiple sessions, recovers from per-cycle failures, and shuts down cleanly on SIGINT/SIGTERM. Structured logging (`tracing`) reports startup configuration, execution path, and per-cycle outcomes. The current shell is intentionally minimal: tray icon, status label, quit action, and single-instance handling.
+The daemon loop stays alive across multiple sessions, recovers from per-cycle failures, and shuts down cleanly on SIGINT/SIGTERM. Structured logging (`tracing`) reports startup configuration, execution path, and per-cycle outcomes. The current shell is intentionally minimal: tray icon, status label, quit action, settings window, and single-instance handling.
 
-macOS and Windows have hotkey adapters, output adapters, and runtime builders in code, but they have not been smoke-tested on real hardware yet. They compile and pass unit tests, not end-to-end validation.
+Windows has full daemon wiring (hotkey adapters, output adapters, runtime builders, threaded daemon loop with tray status) but has not been smoke-tested on real hardware yet.
 
 ## Target platforms
 
-- **Linux X11** -- daily-driver target, full adapter wiring exists and runs end-to-end
-- **macOS** -- code exists (hotkey, output, runtime builder); not yet smoke-tested on real hardware
-- **Windows** -- code exists (hotkey, output, runtime builder); not yet smoke-tested on real hardware
+- **Linux X11** -- daily-driver target, full pipeline validated end-to-end
+- **macOS** -- fully wired and validated on Apple Silicon (M4) with Metal GPU
+- **Windows** -- fully wired (daemon thread, tray status, CUDA/Vulkan GPU); pending end-to-end smoke testing
 - **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
 
 ## Explicit non-goals

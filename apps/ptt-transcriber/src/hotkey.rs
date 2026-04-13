@@ -18,6 +18,7 @@ pub enum HotkeyError {
     #[error("invalid hotkey shortcut '{shortcut}': {message}")]
     InvalidShortcut { shortcut: String, message: String },
     #[error("hotkey session unavailable: {message}")]
+    #[cfg(any(test, target_os = "linux"))]
     SessionUnavailable { message: String },
     #[error("failed to register hotkey '{shortcut}': {message}")]
     RegistrationFailed { shortcut: String, message: String },

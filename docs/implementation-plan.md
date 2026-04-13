@@ -26,7 +26,7 @@ Audio capture abstraction, sample collection contract, normalized audio handoff 
 
 ### Milestone 4 -- transcription boundary
 
-`Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting. CPU baseline required and validated on Linux. CUDA and Vulkan validated with explicit build overrides. Metal validation pending on macOS.
+`Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting. CPU baseline required and validated on Linux. CUDA and Vulkan validated on Linux with explicit build overrides. Metal validated on macOS Apple Silicon (M4).
 
 ### Milestone 5 -- output boundary
 
@@ -74,7 +74,6 @@ Delivered:
 
 Known limitations in this phase:
 - no recording overlay yet
-- macOS shell path intentionally degrades until main-thread-only daemon startup is refactored
 - Windows shell compiles in code but still needs smoke testing
 
 ### Phase 8 -- capture and transcription polish
@@ -169,10 +168,12 @@ Test focus:
 
 Purpose: validate that macOS and Windows adapters work on real hardware.
 
-Deliverables:
-- macOS: smoke-test the full pipeline (hotkey, recording, transcription, output, tray)
-- macOS: validate Metal GPU path
-- macOS: verify accessibility permission handling
+macOS validation is complete:
+- Full pipeline validated on Apple Silicon (M4): hotkey, recording, transcription, output, tray
+- Metal GPU path confirmed working
+- macOS daemon thread with tray status updates wired and functional
+
+Remaining deliverables:
 - Windows: smoke-test the full pipeline (hotkey, recording, transcription, output, tray)
 - Windows: verify CUDA/Vulkan GPU paths
 - Document any platform-specific workarounds or known issues

@@ -53,9 +53,6 @@ enum StartupError {
     RuntimeInit(std::io::Error),
     #[error(transparent)]
     Tauri(#[from] tauri::Error),
-    #[error("{0}")]
-    #[cfg(target_os = "macos")]
-    UnsupportedPlatform(String),
 }
 
 #[derive(Debug, Error)]
@@ -224,20 +221,11 @@ fn setup_tauri_shell(
     let _daemon_thread = spawn_daemon_thread_linux(config, shutdown_for_thread, app_handle.clone());
 
     #[cfg(target_os = "macos")]
-    report_daemon_failure(
-        &app_handle,
-        StartupError::UnsupportedPlatform(
-            "macOS tray shell bootstrap is disabled until main-thread-only daemon adapters are refactored".to_owned(),
-        ),
-    );
+    let _daemon_thread = spawn_daemon_thread_macos(config, shutdown_for_thread, app_handle.clone());
 
     #[cfg(target_os = "windows")]
     let _daemon_thread = spawn_daemon_thread_windows(config, shutdown_for_thread, app_handle.clone());
 
-    #[cfg(target_os = "macos")]
-    tracing::warn!("tauri tray shell started in degraded mode");
-
-    #[cfg(not(target_os = "macos"))]
     tracing::info!("tauri tray shell ready");
     Ok(())
 }
@@ -286,7 +274,24 @@ fn run_linux_daemon(
 }
 
 #[cfg(target_os = "macos")]
-fn run_macos_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), AppError> {
+fn spawn_daemon_thread_macos(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: tauri::AppHandle,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        if let Err(error) = run_macos_daemon(config, shutdown, &app_handle) {
+            report_daemon_failure(&app_handle, error);
+        }
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_daemon(
+    config: AppConfig,
+    shutdown: Arc<AtomicBool>,
+    app_handle: &tauri::AppHandle,
+) -> Result<(), AppError> {
     let startup_runtime = build_startup_runtime()?;
     let runtime = startup_runtime.block_on(build_macos_runtime(&config))?;
     tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
@@ -299,10 +304,14 @@ fn run_macos_daemon(config: AppConfig, shutdown: Arc<AtomicBool>) -> Result<(), 
     let mut hotkey_adapter =
         hotkey::MacosGlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
     tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
+    update_shell_status(app_handle, ShellStatus::Ready);
 
-    run_daemon_loop(&mut hotkey_adapter, shutdown.as_ref(), |event| {
-        orchestrator.handle_event(event).map_err(DaemonLoopError::from)
-    })?;
+    run_daemon_loop(
+        &mut hotkey_adapter,
+        shutdown.as_ref(),
+        |status| update_shell_status(app_handle, status),
+        |event| orchestrator.handle_event(event).map_err(DaemonLoopError::from),
+    )?;
     tracing::info!("daemon loop exited cleanly");
     Ok(())
 }
