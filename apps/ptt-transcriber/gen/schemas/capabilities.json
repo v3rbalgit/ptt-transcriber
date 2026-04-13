@@ -1,1 +1,1 @@
-{"main-capability":{"identifier":"main-capability","description":"Capability set for the hidden main window in the tray-first shell.","local":true,"windows":["main"],"permissions":["core:default"]}}
+{"main-capability":{"identifier":"main-capability","description":"Capability set for all windows in the tray-first shell.","local":true,"windows":["main","settings"],"permissions":["core:default","core:window:allow-set-size","core:window:allow-inner-size"]}}

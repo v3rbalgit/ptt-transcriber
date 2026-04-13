@@ -1,5 +1,16 @@
 const invoke = window.__TAURI__?.core?.invoke;
 
+async function fitWindowToContent() {
+  const win = window.__TAURI__?.window;
+  if (!win) return;
+  const body = document.body;
+  const width = body.offsetWidth + 36;
+  const height = body.offsetHeight + 36;
+  try {
+    await win.getCurrentWindow().setSize(new win.LogicalSize(width, height));
+  } catch (_) {}
+}
+
 const form = document.getElementById('settings-form');
 const message = document.getElementById('message');
 const reloadButton = document.getElementById('reload');
@@ -181,4 +192,7 @@ document.getElementById('close-window').addEventListener('click', async () => {
     // Avoid falling back to browser close semantics, which can blank the webview.
   }
 });
-window.addEventListener('DOMContentLoaded', loadSettings);
+window.addEventListener('DOMContentLoaded', async () => {
+  await loadSettings();
+  await fitWindowToContent();
+});
