@@ -1,3 +1,10 @@
+//! Press-to-release orchestration.
+//!
+//! `AppOrchestrator` drives the full hotkey cycle: press starts recording,
+//! release stops recording and triggers transcribe-then-deliver. It delegates
+//! to `ptt-core`'s pure state machine for event routing and resets to idle
+//! on any failure so the next cycle can proceed cleanly.
+
 use crate::runtime::{AppRuntime, RuntimeError};
 use ptt_audio::CpalRecorder;
 use ptt_audio::CpalRecorderError;
@@ -76,7 +83,7 @@ where
     S: OutputSink,
     R: RecordingPort,
 {
-    pub fn new(runtime: AppRuntime<T, S>, recorder: R) -> Self {
+    pub const fn new(runtime: AppRuntime<T, S>, recorder: R) -> Self {
         Self {
             state: PttState::Idle,
             runtime,
@@ -115,12 +122,14 @@ where
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use ptt_audio::{AudioFormat, CapturedAudio, normalize};
-    use ptt_output::{DeliveryMethod, DeliveryMode, OutputError, OutputSink, TextInjectionFailure};
-    use ptt_transcription::{Transcript, TranscriptionError};
+    use ptt_output::{DeliveryMethod, DeliveryMode, OutputError, TextInjectionFailure};
+    use ptt_transcription::TranscriptionError;
 
     use super::*;
     use crate::output::AppOutput;
+    use crate::test_support::{
+        FakeSink, FakeSinkState, FakeTranscriber, normalized_audio_fixture,
+    };
 
     #[derive(Debug, Clone, Copy)]
     enum FakeRecorderBehavior {
@@ -182,106 +191,6 @@ mod tests {
                 FakeRecorderBehavior::Healthy | FakeRecorderBehavior::StartFails => Ok(normalized_audio_fixture()),
             }
         }
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    enum FakeTranscriberBehavior {
-        Success,
-        Failure,
-    }
-
-    #[derive(Debug)]
-    struct FakeTranscriber {
-        behavior: FakeTranscriberBehavior,
-        calls: Arc<Mutex<usize>>,
-    }
-
-    impl FakeTranscriber {
-        fn success(calls: Arc<Mutex<usize>>) -> Self {
-            Self {
-                behavior: FakeTranscriberBehavior::Success,
-                calls,
-            }
-        }
-
-        fn failure(calls: Arc<Mutex<usize>>) -> Self {
-            Self {
-                behavior: FakeTranscriberBehavior::Failure,
-                calls,
-            }
-        }
-    }
-
-    impl Transcriber for FakeTranscriber {
-        fn transcribe(&mut self, _audio: &NormalizedAudio) -> ptt_transcription::Result<Transcript> {
-            let mut calls = self.calls.lock().expect("fake transcriber mutex should not be poisoned");
-            *calls += 1;
-            match self.behavior {
-                FakeTranscriberBehavior::Success => Transcript::new("hello from orchestrator"),
-                FakeTranscriberBehavior::Failure => Err(TranscriptionError::BackendFailure {
-                    message: "transcriber failed".to_owned(),
-                }),
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    enum FakeSinkBehavior {
-        Success,
-        Failure,
-    }
-
-    struct FakeSink {
-        behavior: FakeSinkBehavior,
-        state: Arc<Mutex<FakeSinkState>>,
-    }
-
-    #[derive(Debug, Default, Clone, PartialEq, Eq)]
-    struct FakeSinkState {
-        calls: usize,
-        last_text: Option<String>,
-    }
-
-    impl FakeSink {
-        fn success(state: Arc<Mutex<FakeSinkState>>) -> Self {
-            Self {
-                behavior: FakeSinkBehavior::Success,
-                state,
-            }
-        }
-
-        fn failure(state: Arc<Mutex<FakeSinkState>>) -> Self {
-            Self {
-                behavior: FakeSinkBehavior::Failure,
-                state,
-            }
-        }
-    }
-
-    impl OutputSink for FakeSink {
-        fn deliver(
-            &mut self,
-            transcript: &Transcript,
-            _mode: DeliveryMode,
-        ) -> std::result::Result<DeliveryMethod, OutputError> {
-            let mut state = self.state.lock().expect("fake sink mutex should not be poisoned");
-            state.calls += 1;
-            state.last_text = Some(transcript.text().to_owned());
-
-            match self.behavior {
-                FakeSinkBehavior::Success => Ok(DeliveryMethod::ClipboardOnly),
-                FakeSinkBehavior::Failure => Err(OutputError::TextInjection(TextInjectionFailure::Failed {
-                    message: "delivery failed".to_owned(),
-                })),
-            }
-        }
-    }
-
-    fn normalized_audio_fixture() -> NormalizedAudio {
-        let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let captured =
-            CapturedAudio::try_new(format, vec![0.0, 0.25, -0.25, 0.5]).expect("audio fixture should be valid");
-        normalize(captured).expect("audio should normalize")
     }
 
     fn build_orchestrator(
@@ -397,7 +306,7 @@ mod tests {
             *sink_state.lock().expect("fake sink mutex should not be poisoned"),
             FakeSinkState {
                 calls: 1,
-                last_text: Some("hello from orchestrator".to_owned()),
+                last_text: Some("fake transcript".to_owned()),
             }
         );
     }
@@ -489,7 +398,7 @@ mod tests {
             *sink_state.lock().expect("fake sink mutex should not be poisoned"),
             FakeSinkState {
                 calls: 1,
-                last_text: Some("hello from orchestrator".to_owned()),
+                last_text: Some("fake transcript".to_owned()),
             }
         );
     }
