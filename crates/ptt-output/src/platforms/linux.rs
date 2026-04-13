@@ -56,7 +56,11 @@ impl InitClipboard for X11ClipboardAdapter {
 /// fail before clipboard access is actually needed.
 pub type LazyX11ClipboardAdapter = LazyClipboardAdapter<X11ClipboardAdapter>;
 
-/// Linux X11 enigo keyboard with `linux_delay: 0` for faster injection.
+/// Linux X11 enigo keyboard using the default x11rb backend.
+///
+/// Uses x11rb (XTest extension) rather than xdo/xdotool because libxdo's
+/// `XKeysymToKeycode` resolves keycodes across all XKB groups, producing
+/// wrong characters when multiple keyboard layouts are configured.
 pub(crate) struct X11EnigoKeyboard {
     enigo: Enigo,
 }
@@ -65,12 +69,7 @@ impl X11EnigoKeyboard {
     pub(crate) fn new() -> Result<Self, TextInjectionFailure> {
         use enigo::NewConError;
 
-        let settings = Settings {
-            linux_delay: 0,
-            ..Settings::default()
-        };
-
-        let enigo = Enigo::new(&settings).map_err(|error| match error {
+        let enigo = Enigo::new(&Settings::default()).map_err(|error| match error {
             NewConError::NoPermission => TextInjectionFailure::PermissionDenied {
                 message: error.to_string(),
             },

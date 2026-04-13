@@ -11,7 +11,7 @@ ptt-transcription = { path = "../ptt-transcription" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard.workspace = true
-enigo = { workspace = true, default-features = false, features = ["xdo"] }
+enigo.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 arboard.workspace = true
