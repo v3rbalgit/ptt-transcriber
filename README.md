@@ -27,7 +27,7 @@ Wayland is not supported (global hotkeys and synthetic input lack stable APIs).
 
 ### Prerequisites
 
-- [Rust 1.94+](https://rustup.rs/)
+- [Rust 1.94+](https://rustup.rs/) (pinned in `rust-toolchain.toml`; required by the 2024 edition)
 - [CMake](https://cmake.org/) (required by whisper.cpp)
 - **Linux:** X11 development headers, GTK3, WebKitGTK
 - **macOS:** Xcode command-line tools (`xcode-select --install`)
@@ -174,4 +174,4 @@ See [`docs/`](docs/) for architecture, implementation plan, and testing strategy
 
 ## License
 
-[MIT](Cargo.toml)
+[MIT](LICENSE)
