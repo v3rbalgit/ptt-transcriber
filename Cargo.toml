@@ -14,11 +14,69 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[workspace.lints.rust]
+missing_docs = "warn"
+
 [workspace.lints.clippy]
+# Groups
 suspicious = { level = "deny", priority = -1 }
+
+# Footguns -- deny hard
 unwrap_used = "deny"
+indexing_slicing = "deny"
 await_holding_lock = "deny"
 let_underscore_future = "deny"
+
+# Pedantic -- deny
+float_cmp = "deny"
+match_same_arms = "deny"
+match_wild_err_arm = "deny"
+option_as_ref_cloned = "deny"
+pub_underscore_fields = "deny"
+redundant_else = "deny"
+ref_option = "deny"
+ref_option_ref = "deny"
+return_self_not_must_use = "deny"
+trivially_copy_pass_by_ref = "deny"
+unnecessary_semicolon = "deny"
+unnecessary_literal_bound = "deny"
+unnecessary_wraps = "deny"
+unnested_or_patterns = "deny"
+unused_async = "deny"
+unicode_not_nfc = "deny"
+
+# Pedantic -- warn
+missing_const_for_fn = "warn"
+allow_attributes = "warn"
+assigning_clones = "warn"
+branches_sharing_code = "warn"
+cloned_instead_of_copied = "warn"
+collapsible_else_if = "warn"
+comparison_chain = "warn"
+default_trait_access = "warn"
+elidable_lifetime_names = "warn"
+explicit_into_iter_loop = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+implicit_clone = "warn"
+ip_constant = "warn"
+iter_filter_is_ok = "warn"
+iter_filter_is_some = "warn"
+manual_let_else = "warn"
+manual_is_variant_and = "warn"
+manual_instant_elapsed = "warn"
+manual_midpoint = "warn"
+manual_string_new = "warn"
+match_bool = "warn"
+map_unwrap_or = "warn"
+needless_continue = "warn"
+needless_raw_string_hashes = "warn"
+needless_pass_by_value = "warn"
+large_types_passed_by_value = "warn"
+semicolon_if_nothing_returned = "warn"
+unused_self = "warn"
+
+# Hygiene
 todo = "warn"
 unimplemented = "warn"
 
