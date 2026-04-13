@@ -87,7 +87,12 @@ impl X11EnigoKeyboard {
     fn new() -> Result<Self, TextInjectionFailure> {
         use enigo::NewConError;
 
-        let enigo = Enigo::new(&Settings::default()).map_err(|error| match error {
+        let settings = Settings {
+            linux_delay: 0,
+            ..Settings::default()
+        };
+
+        let enigo = Enigo::new(&settings).map_err(|error| match error {
             NewConError::NoPermission => TextInjectionFailure::PermissionDenied {
                 message: error.to_string(),
             },

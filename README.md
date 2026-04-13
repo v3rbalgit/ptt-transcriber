@@ -33,6 +33,10 @@ Wayland is not supported (global hotkeys and synthetic input lack stable APIs).
 - **macOS:** Xcode command-line tools (`xcode-select --install`)
 - **Windows:** MSVC build tools
 
+Linux X11 output injection uses `enigo`'s `xdo` backend. Install `libxdo-dev` before building or testing on Debian/Ubuntu/Linux Mint:
+
+- `sudo apt install libxdo-dev`
+
 ### Build and run
 
 **CPU-only (all platforms):**
