@@ -1,24 +1,41 @@
+//! Output delivery traits and composite sink.
+//!
+//! The three traits (`OutputSink`, `ClipboardPort`, `TextInjector`) form
+//! narrow seams that isolate the app from OS-specific clipboard and input
+//! simulation APIs, making the full delivery flow testable with fakes.
+
 use ptt_transcription::Transcript;
 
 use crate::delivery::{DeliveryMethod, DeliveryMode};
 use crate::error::{ClipboardFailure, OutputError, Result, TextInjectionFailure};
 
-/// Output delivery boundary used by later app/platform adapters.
+/// Top-level delivery contract: take a transcript and a desired mode,
+/// deliver it somehow, and report what actually happened. Platform adapters
+/// implement this; the app only depends on this trait.
 pub trait OutputSink: Send {
+    /// Delivers the transcript using the requested mode and returns which
+    /// method was actually used.
     fn deliver(&mut self, transcript: &Transcript, mode: DeliveryMode) -> Result<DeliveryMethod>;
 }
 
-/// Clipboard operations required by the pure output boundary.
+/// Write-only clipboard access. Separated from `OutputSink` so the
+/// clipboard and injector can be tested and swapped independently.
 pub trait ClipboardPort {
+    /// Writes the given text to the system clipboard.
     fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure>;
 }
 
-/// Native text injection operations required by the output boundary.
+/// Native keystroke injection (e.g. enigo/xdotool). Separated from
+/// `OutputSink` for the same testability reason as `ClipboardPort`.
 pub trait TextInjector {
+    /// Simulates keyboard input to type the given text into the focused window.
     fn inject_text(&mut self, text: &str) -> std::result::Result<(), TextInjectionFailure>;
 }
 
-/// Output sink that either injects text directly or writes it to the clipboard.
+/// Composite `OutputSink` that owns a clipboard and an injector and routes
+/// delivery based on the requested `DeliveryMode`. In `InjectWithFallback`
+/// mode (the production default), a failed injection is logged and the
+/// transcript is written to the clipboard instead.
 #[derive(Debug)]
 pub struct DirectInjectorSink<C, I> {
     clipboard: C,
@@ -26,7 +43,8 @@ pub struct DirectInjectorSink<C, I> {
 }
 
 impl<C, I> DirectInjectorSink<C, I> {
-    pub fn new(clipboard: C, injector: I) -> Self {
+    /// Creates a new composite sink from a clipboard and an injector.
+    pub const fn new(clipboard: C, injector: I) -> Self {
         Self { clipboard, injector }
     }
 }
@@ -48,7 +66,8 @@ where
             },
             DeliveryMode::InjectWithFallback => match self.injector.inject_text(transcript.text()) {
                 Ok(()) => Ok(DeliveryMethod::TextInjection),
-                Err(_) => {
+                Err(error) => {
+                    tracing::warn!(%error, "text injection failed, falling back to clipboard");
                     self.clipboard.write_text(transcript.text())?;
                     Ok(DeliveryMethod::ClipboardOnly)
                 }

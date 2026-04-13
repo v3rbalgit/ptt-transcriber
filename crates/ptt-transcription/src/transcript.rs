@@ -1,6 +1,13 @@
+//! Validated transcript value type.
+
 use crate::error::{Result, TranscriptRejection};
 
-/// A validated transcript returned by the transcription boundary.
+/// A non-empty, trimmed-validated piece of transcribed text.
+///
+/// The invariant is simple but load-bearing: construction through
+/// [`Transcript::new`] rejects blank input at the boundary, so downstream
+/// code (text injection, clipboard, UI) never needs to defensively check
+/// for emptiness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     text: String,
@@ -18,12 +25,9 @@ impl Transcript {
         Ok(Self { text })
     }
 
+    /// The validated transcript text.
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    pub fn into_text(self) -> String {
-        self.text
     }
 }
 

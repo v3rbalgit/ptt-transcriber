@@ -1,3 +1,10 @@
+//! Structured logging initialization.
+//!
+//! Supports three modes: console-only (stderr), dual (stderr + daily-rotating
+//! file), and off. The file appender uses `tracing-appender` with non-blocking
+//! writes; the returned `LoggingGuard` must be held for the process lifetime
+//! to ensure buffered log lines are flushed on shutdown.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +20,8 @@ const MAX_LOG_FILES: usize = 7;
 
 #[derive(Debug, Error)]
 pub enum LoggingInitError {
+    #[error("dual logging mode requires a resolvable file target")]
+    NoFileTarget,
     #[error("log file path must include a filename: {path}")]
     MissingFileName { path: PathBuf },
     #[error("failed to create log directory at {path}: {source}")]
@@ -35,13 +44,15 @@ pub enum LoggingInitError {
 }
 
 /// Keeps the non-blocking file writer alive for the full process lifetime.
+/// Dropping this guard flushes and closes the log file. Stored in Tauri's
+/// managed state so it lives as long as the app.
 #[derive(Default)]
 pub struct LoggingGuard {
     _file_guard: Option<WorkerGuard>,
 }
 
 impl LoggingGuard {
-    fn file(file_guard: WorkerGuard) -> Self {
+    const fn file(file_guard: WorkerGuard) -> Self {
         Self {
             _file_guard: Some(file_guard),
         }
@@ -108,7 +119,7 @@ fn env_filter(config: &LoggingConfig) -> EnvFilter {
 
 fn resolve_file_target(config: &LoggingConfig) -> Result<FileLogTarget, LoggingInitError> {
     let Some(path) = config.resolved_log_path() else {
-        unreachable!("dual logging mode must resolve a file target")
+        return Err(LoggingInitError::NoFileTarget);
     };
     file_target_from_path(&path)
 }

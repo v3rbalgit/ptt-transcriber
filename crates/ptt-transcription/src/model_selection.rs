@@ -1,20 +1,40 @@
+//! Hardware-aware Whisper model selection.
+//!
+//! Maps available RAM and GPU presence to a [`ModelPreset`] and wires it
+//! into the full config resolution flow via [`resolve_transcription_config`].
+//! The selection logic is deterministic and pure so it can be unit-tested
+//! without system dependencies.
+
 use std::path::Path;
 use std::process::Command;
 
 use ptt_config::{AccelerationPreference, TranscriptionConfig};
 use sysinfo::System;
 
+/// Named set of quantised Whisper models covering the quality/RAM trade-off.
+///
+/// Each variant corresponds to a specific `.bin` file from the
+/// `ggerganov/whisper.cpp` HuggingFace repo. The `*En` variants are
+/// English-only builds that are slightly faster and more accurate for English
+/// than their multilingual counterparts at the same parameter count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelPreset {
+    /// Quantised `base.en` -- safe fallback for low-memory or CPU-only machines.
     BaseEn,
+    /// Quantised `small` multilingual model.
     Small,
+    /// Quantised `small.en` English-only model.
     SmallEn,
+    /// Quantised `medium` multilingual model.
     Medium,
+    /// Quantised `medium.en` English-only model.
     MediumEn,
+    /// Quantised `large-v3-turbo` -- best quality, needs GPU and 16+ GB RAM.
     LargeTurbo,
 }
 
 impl ModelPreset {
+    /// The `.bin` filename for this preset as used in the HuggingFace repo.
     pub const fn model_filename(self) -> &'static str {
         match self {
             Self::BaseEn => "ggml-base.en-q5_1.bin",
@@ -26,6 +46,7 @@ impl ModelPreset {
         }
     }
 
+    /// Short human-readable label for logging and diagnostics.
     pub const fn label(self) -> &'static str {
         match self {
             Self::BaseEn => "base-en-fallback",
@@ -38,16 +59,27 @@ impl ModelPreset {
     }
 }
 
+/// Diagnostic snapshot of the model selection decision, logged at startup
+/// so users and bug reports capture why a particular model was chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSelectionReport {
+    /// Model name from the original config before auto-selection.
     pub configured_model: String,
+    /// Model name that will actually be used.
     pub selected_model: String,
+    /// Which preset was chosen, or `None` when auto-select is disabled.
     pub selected_preset: Option<ModelPreset>,
+    /// Whether auto-selection was active for this run.
     pub auto_selected: bool,
+    /// Total installed RAM in GiB as detected at startup.
     pub detected_ram_gb: u64,
+    /// Whether a usable GPU was detected for the compiled backend.
     pub gpu_available: bool,
 }
 
+/// Applies auto model-selection to produce a fully resolved config alongside
+/// a diagnostic report. When `model_auto_select` is true, probes RAM and
+/// GPU availability and overwrites `config.model` with the best preset.
 pub fn resolve_transcription_config(config: &TranscriptionConfig) -> (TranscriptionConfig, ModelSelectionReport) {
     let detected_ram_gb = detect_system_ram_gb();
     let gpu_available = detect_gpu_available(config.gpu.preference);
@@ -55,7 +87,7 @@ pub fn resolve_transcription_config(config: &TranscriptionConfig) -> (Transcript
 
     let selected_preset = if config.model_auto_select {
         let preset = select_model_preset(detected_ram_gb, gpu_available, &config.language);
-        resolved.model = preset.model_filename().to_owned();
+        preset.model_filename().clone_into(&mut resolved.model);
         Some(preset)
     } else {
         None
@@ -73,6 +105,10 @@ pub fn resolve_transcription_config(config: &TranscriptionConfig) -> (Transcript
     (resolved, report)
 }
 
+/// Selects the best [`ModelPreset`] for the given hardware profile.
+///
+/// Priority: GPU + 16 GB+ -> LargeTurbo; GPU + 8 GB+ -> Medium; CPU + 4 GB+ -> Small;
+/// otherwise -> BaseEn (safe fallback for low-memory or CPU-only machines).
 pub fn select_model_preset(ram_gb: u64, has_gpu: bool, language: &str) -> ModelPreset {
     let english_only = is_explicit_english(language);
 
@@ -86,16 +122,21 @@ pub fn select_model_preset(ram_gb: u64, has_gpu: bool, language: &str) -> ModelP
     }
 }
 
+/// Queries total installed RAM via `sysinfo`, rounded down to whole GiB.
+/// Returns at least 1 to avoid zero being treated as "no memory" by the
+/// selection heuristic.
 pub fn detect_system_ram_gb() -> u64 {
-    let mut system = System::new_all();
-    system.refresh_memory();
-
+    let system = System::new_all();
     let total_memory_bytes = system.total_memory();
     let total_memory_gb = total_memory_bytes / (1024 * 1024 * 1024);
 
     total_memory_gb.max(1)
 }
 
+/// Probes whether a usable GPU is available for the compiled backend.
+/// Returns `false` immediately for `CpuOnly` preference. Backend-specific:
+/// CUDA runs `nvidia-smi`; Vulkan checks `vulkaninfo` or DRI render node;
+/// Metal returns true on macOS.
 pub fn detect_gpu_available(preference: AccelerationPreference) -> bool {
     if preference == AccelerationPreference::CpuOnly {
         return false;
