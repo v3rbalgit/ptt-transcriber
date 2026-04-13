@@ -1,77 +1,177 @@
 # ptt-transcriber
 
-`ptt-transcriber` is a cross-platform push-to-talk transcription daemon, built in Rust.
+A cross-platform push-to-talk transcription app. Hold a shortcut, speak, release -- your words appear wherever you're typing.
 
-Hold a global shortcut, speak, release. The transcribed text lands in the active application or falls back to the clipboard. The daemon core runs inside a minimal Tauri 2.x tray-first shell on Linux X11, macOS, and Windows.
+Transcription runs locally via [whisper.cpp](https://github.com/ggerganov/whisper.cpp), with GPU acceleration on supported hardware. No cloud services, no API keys, no data leaves your machine.
 
-## What exists now
+## How it works
 
-The workspace contains five library crates and one application binary:
+1. A background daemon listens for the configured global hotkey.
+2. While the key is held, audio is captured from your default microphone.
+3. On release, the audio is transcribed locally with Whisper.
+4. The transcript is injected into the active application, or copied to the clipboard as a fallback.
 
-- **ptt-config** -- config schema, defaults, TOML loading/saving, validation
-- **ptt-core** -- minimal push-to-talk state machine (`Idle`, `Recording`)
-- **ptt-audio** -- recording session boundary, normalized audio contract, CPAL recorder
-- **ptt-transcription** -- `Transcriber` trait, `whisper-rs` backend, model download/caching, GPU-aware capability reporting, hardware-aware model selection
-- **ptt-output** -- `OutputSink` trait, delivery request/outcome model, platform adapters (enigo injection + arboard clipboard)
+The app lives in the system tray. Status changes (ready, recording, transcribing, error) are reflected in the tray icon and menu.
 
-The app layer (`apps/ptt-transcriber`) wires these into an orchestrator, runtime bridge, hotkey adapter, structured logging, long-lived daemon loop, and a minimal Tauri tray shell. All three platforms (Linux X11, macOS, Windows) have full daemon wiring: threaded daemon loop, tray status updates, hotkey adapters, and output adapters. Linux X11 and macOS are validated end-to-end. Windows is code-complete and pending smoke testing on real hardware.
+## Platforms
 
-## What does not exist yet
+| Platform | Status | GPU backend |
+|----------|--------|-------------|
+| Linux X11 | Validated | CUDA, Vulkan |
+| macOS | Validated (Apple Silicon M4) | Metal |
+| Windows | Builds, untested | CUDA, Vulkan |
 
-- **Visual recording indicator** -- beyond the tray icon
-- **Audio cues** -- optional start/stop sounds
-- **Windows smoke testing** -- full daemon wiring exists, pending end-to-end validation on real hardware
-- **Installable artifacts** -- AppImage, .dmg, Windows installer
+Wayland is not supported (global hotkeys and synthetic input lack stable APIs).
 
-## Target platforms
+## Getting started
 
-- **Linux X11** -- daily-driver target, full end-to-end pipeline validated
-- **macOS** -- fully wired and validated on Apple Silicon (M4) with Metal GPU
-- **Windows** -- fully wired (daemon thread, tray status, CUDA/Vulkan GPU); pending end-to-end smoke testing
-- **Wayland** -- excluded for now; both hotkey capture and synthetic input are harder there
+### Prerequisites
 
-## Constraints that still hold
+- [Rust 1.94+](https://rustup.rs/)
+- [CMake](https://cmake.org/) (required by whisper.cpp)
+- **Linux:** X11 development headers, GTK3, WebKitGTK
+- **macOS:** Xcode command-line tools (`xcode-select --install`)
+- **Windows:** MSVC build tools
 
-- Batch transcription on release, not streaming partials
-- Local-first `whisper-rs` with CPU as the required baseline; GPU is a performance path
-- Hosted API transcription is not in the current scope
-- CPAL is used from the released crate; native PipeWire host support is merged upstream but unreleased
+### Build and run
 
-## Local development
+**CPU-only (all platforms):**
 
-The repo uses `just` for quality gates:
+```sh
+cargo run -p ptt-transcriber
+```
 
-- `just quality` -- format check, clippy, tests, build
-- `just quality-gpu-linux` -- no-default-features transcription check plus the validated Linux GPU matrix
+**With GPU acceleration:**
 
-GPU build flags:
+```sh
+# macOS (Metal)
+cargo run -p ptt-transcriber --features gpu-metal
 
-- CUDA (Linux/Windows): `CMAKE_CUDA_ARCHITECTURES=86-real`
-- Vulkan (Linux/Windows): `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
-- Metal (macOS): `cargo run -p ptt-transcriber --features=gpu-metal`
+# Linux / Windows (CUDA)
+CMAKE_CUDA_ARCHITECTURES=86-real cargo run -p ptt-transcriber --features gpu-cuda
 
-## Document map
+# Linux / Windows (Vulkan)
+GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF cargo run -p ptt-transcriber --features gpu-vulkan
+```
 
-- [`docs/mvp.md`](docs/mvp.md) -- product scope, supported platforms, and non-goals
-- [`docs/architecture.md`](docs/architecture.md) -- system structure, runtime flow, and technical decisions
-- [`docs/implementation-plan.md`](docs/implementation-plan.md) -- phased implementation order in small testable slices
-- [`docs/testing-strategy.md`](docs/testing-strategy.md) -- unit, contract, integration, and manual verification strategy
-- [`docs/README.md`](docs/README.md) -- recommended reading order
+On first launch, the configured Whisper model is downloaded automatically to the local cache.
 
-## Next phase
+## Configuration
 
-The daemon core is complete, and the current shell now includes:
+Settings are stored in a TOML file and can be edited through the tray menu (Settings) or by hand:
 
-1. A minimal tray-first Tauri shell with stateful tray icons
-2. Help / About and Open Config Folder tray actions
-3. A minimal settings window with restart-required save flow
-4. Capability controls for GPU preference, curated model presets, and language / auto-detect mode
+| Platform | Config path |
+|----------|-------------|
+| Linux | `~/.config/ptt-transcriber/ptt-transcriber.toml` |
+| macOS | `~/Library/Application Support/ptt-transcriber/ptt-transcriber.toml` |
+| Windows | `%APPDATA%\ptt-transcriber\ptt-transcriber.toml` |
 
-The locked next sequence is:
+If the file doesn't exist, the app creates it with defaults on first run.
 
-1. Windows end-to-end smoke testing
-2. Status indicator and recording overlay
-3. Optional audio cues
-4. Packaging and release hardening
+### Example config
 
-See [`docs/implementation-plan.md`](docs/implementation-plan.md) for the full breakdown.
+```toml
+[hotkey]
+shortcut = "Ctrl+Shift+Space"
+
+[transcription]
+language = "en"
+model_auto_select = true
+# model = "ggml-base.en-q5_1.bin"   # only used when model_auto_select = false
+
+[transcription.gpu]
+preference = "auto"          # "auto" or "cpu_only"
+
+[output]
+mode = "inject"              # "inject" or "clipboard_only"
+
+[logging]
+mode = "console"             # "console", "dual" (console + file), or "off"
+level = "info"
+```
+
+### Settings reference
+
+#### Hotkey
+
+The global push-to-talk shortcut. Default: `Ctrl+Shift+Space`. Supports modifier keys (`Ctrl`, `Alt`, `Shift`, `Super`) combined with a single key. Can be captured interactively in the settings window.
+
+#### Transcription
+
+**Language** -- ISO 639-1 code (`en`, `de`, `cs`, `sk`, `es`, `fr`, `it`, `pt`) or `auto` for auto-detection. English-only models are selected when the language is explicitly set to English; multilingual models are used otherwise.
+
+**Model auto-select** -- When enabled (default), the app picks a Whisper model based on available RAM and GPU:
+
+| Conditions | Model | Size |
+|------------|-------|------|
+| 16+ GB RAM, GPU | Large v3 Turbo | ~547 MB |
+| 8+ GB RAM, GPU, English | Medium English | ~514 MB |
+| 8+ GB RAM, GPU, multilingual | Medium | ~514 MB |
+| 4+ GB RAM, English | Small English | ~181 MB |
+| 4+ GB RAM, multilingual | Small | ~181 MB |
+| Fallback | Base English | ~96 MB |
+
+When auto-select is off, you choose a model preset manually.
+
+**GPU preference** -- `auto` uses GPU acceleration when the build includes a GPU backend. `cpu_only` forces CPU regardless of what's available.
+
+#### Output
+
+- **inject** (default) -- Types the transcript into the active application via the platform text injection API. Falls back to the clipboard if injection fails.
+- **clipboard_only** -- Copies the transcript to the clipboard without attempting injection.
+
+#### Logging
+
+- **console** (default) -- Logs to stderr.
+- **dual** -- Logs to both stderr and a rotating log file.
+- **off** -- Disables logging.
+
+Log files are written to:
+
+| Platform | Log directory |
+|----------|---------------|
+| Linux | `~/.local/state/ptt-transcriber/logs/` |
+| macOS | `~/Library/Logs/ptt-transcriber/` |
+| Windows | `%LOCALAPPDATA%\ptt-transcriber\logs\` |
+
+## System tray
+
+The app runs as a tray application with no persistent window. The tray menu provides:
+
+- **Status** -- Current state (waiting, recording, transcribing, error)
+- **Settings** -- Opens the settings window
+- **Help / About** -- Shows version, configured hotkey, and engine info
+- **Open Config Folder** -- Opens the config directory in the file manager
+- **Quit** -- Shuts down cleanly
+
+Tray icons change dynamically to reflect the current state.
+
+## Project structure
+
+```
+apps/ptt-transcriber    Tauri app: tray shell, daemon loop, orchestrator, settings UI
+crates/ptt-config       Config schema, TOML loading/saving, validation, defaults
+crates/ptt-core         Push-to-talk state machine
+crates/ptt-audio        Recording session boundary, audio normalization, CPAL recorder
+crates/ptt-transcription  Whisper backend, model download/caching, GPU capability reporting
+crates/ptt-output       Text injection (enigo) and clipboard (arboard) adapters
+```
+
+## Development
+
+```sh
+# Full quality gate (format, lint, test, build)
+just quality
+
+# Run tests
+just test
+
+# GPU validation on Linux
+just quality-gpu-linux
+```
+
+See [`docs/`](docs/) for architecture, implementation plan, and testing strategy.
+
+## License
+
+[MIT](Cargo.toml)
