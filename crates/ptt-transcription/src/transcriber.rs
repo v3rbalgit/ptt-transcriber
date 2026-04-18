@@ -13,12 +13,25 @@ use crate::transcript::Transcript;
 /// mutability. Callers must therefore hold an exclusive reference during
 /// transcription, which aligns with the daemon's single-threaded dispatch loop.
 ///
-/// The trait is intentionally narrow: it takes already-normalised audio and
-/// returns a validated [`Transcript`], delegating all model lifecycle (download,
-/// initialisation, warmup) to the concrete type.
+/// The trait is intentionally narrow: model lifecycle (download, initialisation,
+/// warmup) and accelerator selection stay on the concrete type. Only two
+/// methods are exposed:
+///
+/// - [`Transcriber::transcribe`] -- the inference call.
+/// - [`Transcriber::set_language`] -- a state mutation cheap enough to apply
+///   live (no model rebuild). Heavier reconfiguration (model swap, GPU
+///   preference) is deliberately *not* on the trait; those still require
+///   constructing a new instance.
 pub trait Transcriber: Send {
     /// Runs the backend on normalized audio and returns a validated transcript.
     fn transcribe(&mut self, audio: &NormalizedAudio) -> Result<Transcript>;
+
+    /// Updates the active language without rebuilding the backend.
+    ///
+    /// Implementations should accept any value the config layer has already
+    /// validated (ISO 639-1 code or `auto`). The change applies to subsequent
+    /// `transcribe` calls; in-flight transcriptions are not affected.
+    fn set_language(&mut self, language: &str);
 }
 
 #[cfg(test)]
@@ -81,6 +94,10 @@ mod tests {
                 }),
                 FakeBehavior::Rejection(rejection) => Err((*rejection).into()),
             }
+        }
+
+        fn set_language(&mut self, _language: &str) {
+            // Fake doesn't act on language; presence satisfies the trait.
         }
     }
 

@@ -7,11 +7,17 @@
 //!
 //! Architecture:
 //! - `main()` loads config, initializes logging, builds the Tauri shell
-//! - `setup_tauri_shell()` creates the tray menu and spawns the daemon thread
+//! - `setup_tauri_shell()` creates the tray menu, the live-config control
+//!   channel (`crossbeam_channel::Sender<DaemonControl>` goes into Tauri
+//!   managed state), and spawns the daemon thread with the receiver
 //! - `run_daemon()` constructs the runtime and enters the hotkey poll loop
 //! - `run_daemon_loop()` / `run_single_hotkey_cycle_with_shutdown()` drive
-//!   the press -> record -> release -> transcribe -> deliver state machine
+//!   the press -> record -> release -> transcribe -> deliver state machine;
+//!   the daemon's `handle_event` closure drains pending control messages
+//!   before each event so live-applied settings (output mode, language)
+//!   take effect on the next transcription
 
+mod control;
 mod hotkey;
 mod logging;
 mod orchestrator;
@@ -27,6 +33,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use crossbeam_channel::Receiver;
 use ptt_audio::{CpalRecorder, CpalRecorderError};
 use ptt_config::{AppConfig, LoggingConfig, LoggingMode, default_config_path, load_or_default};
 use ptt_core::PttEvent;
@@ -35,6 +42,8 @@ use ptt_transcription::{
     BackendCapabilityReport, EffectiveExecution, ModelReadiness, ModelSelectionReport, TranscriptionError,
     WhisperModelManager, WhisperTranscriber, resolve_transcription_config,
 };
+
+use crate::control::DaemonControl;
 use tauri::{
     Manager,
     menu::{Menu, MenuItem},
@@ -219,13 +228,19 @@ fn setup_tauri_shell(
     app.manage(ManagedTray { _icon: tray });
     update_shell_status(app.handle(), ShellStatus::Initializing);
 
+    // Live-apply control channel: settings command (off-main-thread) sends
+    // `DaemonControl` messages, daemon thread drains them on each hotkey
+    // event before delegating to the orchestrator.
+    let (control_tx, control_rx) = crossbeam_channel::unbounded::<DaemonControl>();
+    app.manage(control_tx);
+
     // Construct the daemon runtime after the shell is alive. The thread handle
     // is intentionally dropped -- Tauri's `app.run()` blocks until the process
     // exits, and the `shutdown` flag signals the daemon to drain before the OS
     // reclaims the thread.
     let shutdown_for_thread = Arc::clone(shutdown);
     let app_handle = app.handle().clone();
-    let _daemon_thread = spawn_daemon_thread(config, shutdown_for_thread, app_handle);
+    let _daemon_thread = spawn_daemon_thread(config, control_rx, shutdown_for_thread, app_handle);
 
     tracing::info!("tauri tray shell ready");
     Ok(())
@@ -233,17 +248,23 @@ fn setup_tauri_shell(
 
 fn spawn_daemon_thread(
     config: AppConfig,
+    control_rx: Receiver<DaemonControl>,
     shutdown: Arc<AtomicBool>,
     app_handle: tauri::AppHandle,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        if let Err(error) = run_daemon(&config, &shutdown, &app_handle) {
+        if let Err(error) = run_daemon(&config, &control_rx, &shutdown, &app_handle) {
             report_daemon_failure(&app_handle, error);
         }
     })
 }
 
-fn run_daemon(config: &AppConfig, shutdown: &Arc<AtomicBool>, app_handle: &tauri::AppHandle) -> Result<(), AppError> {
+fn run_daemon(
+    config: &AppConfig,
+    control_rx: &Receiver<DaemonControl>,
+    shutdown: &Arc<AtomicBool>,
+    app_handle: &tauri::AppHandle,
+) -> Result<(), AppError> {
     let startup_runtime = build_startup_runtime()?;
     let runtime = startup_runtime.block_on(build_platform_runtime(config))?;
     tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
@@ -261,7 +282,17 @@ fn run_daemon(config: &AppConfig, shutdown: &Arc<AtomicBool>, app_handle: &tauri
         &mut hotkey_adapter,
         shutdown.as_ref(),
         |status| update_shell_status(app_handle, status),
-        |event| orchestrator.handle_event(event).map_err(DaemonLoopError::from),
+        |event| {
+            // Drain live-config updates before processing the event so the
+            // about-to-fire transcribe/deliver call sees the new mode/language.
+            // Single closure captures &mut orchestrator -- avoids the two-closure
+            // borrow conflict that a separate apply_control closure would cause.
+            while let Ok(message) = control_rx.try_recv() {
+                tracing::debug!(?message, "applying live config update");
+                orchestrator.apply_control(message);
+            }
+            orchestrator.handle_event(event).map_err(DaemonLoopError::from)
+        },
     )?;
     tracing::info!("daemon loop exited cleanly");
     Ok(())

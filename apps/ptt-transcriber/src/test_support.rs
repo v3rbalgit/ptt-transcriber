@@ -19,6 +19,9 @@ pub enum FakeTranscriberBehavior {
 pub struct FakeTranscriber {
     pub behavior: FakeTranscriberBehavior,
     pub calls: Arc<Mutex<usize>>,
+    /// Captures the most recent value passed to `set_language` so live-apply
+    /// tests can assert that the orchestrator forwarded the right value.
+    pub last_language: Arc<Mutex<Option<String>>>,
 }
 
 impl FakeTranscriber {
@@ -26,6 +29,7 @@ impl FakeTranscriber {
         Self {
             behavior: FakeTranscriberBehavior::Success,
             calls,
+            last_language: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -33,6 +37,7 @@ impl FakeTranscriber {
         Self {
             behavior: FakeTranscriberBehavior::Failure,
             calls,
+            last_language: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -47,6 +52,14 @@ impl Transcriber for FakeTranscriber {
                 message: "transcriber failed".to_owned(),
             }),
         }
+    }
+
+    fn set_language(&mut self, language: &str) {
+        let mut last = self
+            .last_language
+            .lock()
+            .expect("fake transcriber language mutex should not be poisoned");
+        *last = Some(language.to_owned());
     }
 }
 

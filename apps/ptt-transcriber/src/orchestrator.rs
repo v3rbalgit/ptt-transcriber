@@ -4,7 +4,13 @@
 //! release stops recording and triggers transcribe-then-deliver. It delegates
 //! to `ptt-core`'s pure state machine for event routing and resets to idle
 //! on any failure so the next cycle can proceed cleanly.
+//!
+//! A second, non-state-machine entry point — [`AppOrchestrator::apply_control`]
+//! — accepts `DaemonControl` messages from the settings command and forwards
+//! them to the runtime. This is the live-apply path: it never observes or
+//! mutates `PttState`, so it can run safely between cycles.
 
+use crate::control::DaemonControl;
 use crate::runtime::{AppRuntime, RuntimeError};
 use ptt_audio::CpalRecorder;
 use ptt_audio::CpalRecorderError;
@@ -20,7 +26,14 @@ use thiserror::Error;
 /// recording seam so the app remains testable even though the production path
 /// is now wired to the real CPAL recorder.
 pub trait RecordingPort {
+    /// Begins capture from the active input device. Idempotent at the trait
+    /// boundary: repeated calls without an intervening stop must error so the
+    /// orchestrator can detect and reset bad state.
     fn start_recording(&mut self) -> Result<(), RecordingError>;
+
+    /// Stops the active capture session and returns the buffered, normalized
+    /// audio. The boundary returns audio ready for the transcriber -- format
+    /// negotiation and resampling happen inside the recorder.
     fn stop_recording(&mut self) -> Result<NormalizedAudio, RecordingError>;
 }
 
@@ -83,6 +96,8 @@ where
     S: OutputSink,
     R: RecordingPort,
 {
+    /// Builds an orchestrator in the `Idle` state from its three collaborators.
+    /// Constructed once at daemon startup and reused for the process lifetime.
     pub const fn new(runtime: AppRuntime<T, S>, recorder: R) -> Self {
         Self {
             state: PttState::Idle,
@@ -96,6 +111,27 @@ where
         self.state
     }
 
+    #[cfg(test)]
+    pub const fn runtime(&self) -> &AppRuntime<T, S> {
+        &self.runtime
+    }
+
+    /// Applies a single live-config update to the orchestrator's runtime.
+    ///
+    /// This never affects the state machine -- it only mutates orchestrator
+    /// fields the next transcribe/deliver call will read. Safe to call
+    /// between cycles regardless of `PttState`.
+    pub fn apply_control(&mut self, message: DaemonControl) {
+        match message {
+            DaemonControl::UpdateOutputMode(mode) => self.runtime.set_output_mode(mode),
+            DaemonControl::UpdateLanguage(language) => self.runtime.set_language(&language),
+        }
+    }
+
+    /// Routes one hotkey event through `ptt-core`'s state machine and acts on
+    /// the resulting `PttAction`. On any recording or runtime failure the
+    /// orchestrator forces back to `PttState::Idle` so the next press can
+    /// proceed cleanly without sticking in `Recording`.
     pub fn handle_event(&mut self, event: PttEvent) -> Result<OrchestratorOutcome, OrchestratorError> {
         let next = transition(self.state, event);
         self.state = next.next_state;
@@ -427,6 +463,44 @@ mod tests {
         assert_eq!(
             *sink_state.lock().expect("fake sink mutex should not be poisoned"),
             FakeSinkState::default()
+        );
+    }
+
+    #[test]
+    fn apply_control_updates_output_mode() {
+        let sink_state = Arc::new(Mutex::new(FakeSinkState::default()));
+        let transcriber_calls = Arc::new(Mutex::new(0));
+        let mut orchestrator = build_orchestrator(
+            FakeTranscriber::success(Arc::clone(&transcriber_calls)),
+            FakeSink::success(Arc::clone(&sink_state)),
+            FakeRecorder::healthy(),
+        );
+
+        // Initial mode is whatever build_orchestrator picked (ClipboardOnly).
+        assert_eq!(orchestrator.runtime().output().mode(), DeliveryMode::ClipboardOnly);
+
+        orchestrator.apply_control(crate::control::DaemonControl::UpdateOutputMode(
+            DeliveryMode::InjectWithFallback,
+        ));
+
+        assert_eq!(orchestrator.runtime().output().mode(), DeliveryMode::InjectWithFallback);
+    }
+
+    #[test]
+    fn apply_control_forwards_language_to_transcriber() {
+        let sink_state = Arc::new(Mutex::new(FakeSinkState::default()));
+        let transcriber_calls = Arc::new(Mutex::new(0));
+        let transcriber = FakeTranscriber::success(Arc::clone(&transcriber_calls));
+        let last_language = Arc::clone(&transcriber.last_language);
+        let mut orchestrator = build_orchestrator(transcriber, FakeSink::success(sink_state), FakeRecorder::healthy());
+
+        orchestrator.apply_control(crate::control::DaemonControl::UpdateLanguage("es".to_owned()));
+
+        assert_eq!(
+            *last_language
+                .lock()
+                .expect("fake transcriber language mutex should not be poisoned"),
+            Some("es".to_owned())
         );
     }
 }

@@ -6,7 +6,7 @@
 //! handled separately through `RecordingPort`.
 
 use ptt_audio::NormalizedAudio;
-use ptt_output::{DeliveryMethod, OutputError, OutputSink};
+use ptt_output::{DeliveryMethod, DeliveryMode, OutputError, OutputSink};
 use ptt_transcription::{Transcriber, Transcript, TranscriptionError, WhisperTranscriber};
 use thiserror::Error;
 
@@ -24,6 +24,12 @@ pub enum RuntimeError {
 
 /// Composes a transcriber and output sink into a single transcribe-and-deliver
 /// pipeline. Generic over both so the orchestrator can be tested with fakes.
+///
+/// Also exposes thin live-apply setters
+/// ([`AppRuntime::set_output_mode`], [`AppRuntime::set_language`]) that
+/// forward to the underlying components. The daemon calls these from its
+/// control-message drain so a subset of settings updates take effect on the
+/// next transcribe call without restarting the process.
 pub struct AppRuntime<T, S> {
     transcriber: T,
     output: AppOutput<S>,
@@ -34,18 +40,40 @@ where
     T: Transcriber,
     S: OutputSink,
 {
+    /// Bundles a transcriber with its delivery sink. Both are owned -- the
+    /// runtime is the single owner that the orchestrator threads through the
+    /// hotkey state machine.
     pub const fn new(transcriber: T, output: AppOutput<S>) -> Self {
         Self { transcriber, output }
     }
 
+    /// Borrows the output for read-only inspection (mode logging at startup,
+    /// test assertions). Mutations go through the dedicated setters.
     pub const fn output(&self) -> &AppOutput<S> {
         &self.output
     }
 
+    /// Live-apply: forwards a new delivery mode to the underlying output.
+    pub const fn set_output_mode(&mut self, mode: DeliveryMode) {
+        self.output.set_mode(mode);
+    }
+
+    /// Live-apply: forwards a new transcription language to the underlying
+    /// transcriber. Effective on the next `transcribe_and_deliver` call.
+    pub fn set_language(&mut self, language: &str) {
+        self.transcriber.set_language(language);
+    }
+
+    /// Delivers an already-produced transcript. Used when the orchestrator
+    /// holds a transcript independent of the audio pipeline (currently only
+    /// the test path uses this; production goes through
+    /// [`AppRuntime::transcribe_and_deliver`]).
     pub fn deliver_transcript(&mut self, transcript: &Transcript) -> Result<DeliveryMethod> {
         self.output.deliver_transcript(transcript).map_err(RuntimeError::from)
     }
 
+    /// The full hot path: transcribe normalized audio, then deliver the result.
+    /// Errors short-circuit -- a transcription failure never reaches the sink.
     pub fn transcribe_and_deliver(&mut self, audio: &NormalizedAudio) -> Result<DeliveryMethod> {
         let transcript = self.transcriber.transcribe(audio)?;
         self.deliver_transcript(&transcript)

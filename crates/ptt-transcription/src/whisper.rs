@@ -209,6 +209,12 @@ impl WhisperTranscriber {
 }
 
 impl Transcriber for WhisperTranscriber {
+    fn set_language(&mut self, language: &str) {
+        // Per-call read of `self.config.language` in `transcribe` makes this
+        // a one-line state mutation -- no model rebuild needed.
+        language.clone_into(&mut self.config.language);
+    }
+
     fn transcribe(&mut self, audio: &NormalizedAudio) -> Result<Transcript> {
         if audio.samples().is_empty() {
             return Err(TranscriptionError::invalid_audio("audio buffer is empty"));

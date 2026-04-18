@@ -23,8 +23,12 @@ pub type PlatformOutputSink = DirectInjectorSink<LazyMacosClipboardAdapter, Enig
 #[cfg(target_os = "windows")]
 pub type PlatformOutputSink = DirectInjectorSink<LazyWindowsClipboardAdapter, EnigoTextInjector>;
 
-/// Pairs an `OutputSink` with a fixed `DeliveryMode` so callers only need
-/// to pass the transcript, not repeat the mode on every delivery call.
+/// Pairs an `OutputSink` with a `DeliveryMode` so callers only need to pass
+/// the transcript, not repeat the mode on every delivery call.
+///
+/// The mode is live-mutable through [`AppOutput::set_mode`] so the settings
+/// command can flip Inject ↔ ClipboardOnly without rebuilding the sink (which
+/// owns platform handles like the X11 clipboard adapter).
 pub struct AppOutput<S> {
     sink: S,
     mode: DeliveryMode,
@@ -34,14 +38,26 @@ impl<S> AppOutput<S>
 where
     S: OutputSink,
 {
+    /// Wraps an `OutputSink` with the initial delivery mode pulled from config.
     pub const fn new(sink: S, mode: DeliveryMode) -> Self {
         Self { sink, mode }
     }
 
+    /// Returns the active delivery mode. Used by tray status logging at
+    /// startup and by tests.
     pub const fn mode(&self) -> DeliveryMode {
         self.mode
     }
 
+    /// Replaces the active delivery mode without rebuilding the sink. Used by
+    /// the live-apply path so the next transcript respects the new setting
+    /// without restarting the daemon.
+    pub const fn set_mode(&mut self, mode: DeliveryMode) {
+        self.mode = mode;
+    }
+
+    /// Delivers the transcript through the sink using the current mode.
+    /// Failures propagate verbatim -- the orchestrator decides how to recover.
     pub fn deliver_transcript(&mut self, transcript: &Transcript) -> Result<DeliveryMethod, OutputError> {
         self.sink.deliver(transcript, self.mode)
     }
@@ -58,6 +74,12 @@ pub const fn delivery_mode_from_config(config: &OutputConfig) -> DeliveryMode {
     }
 }
 
+/// Constructs the platform-specific `AppOutput` from config.
+///
+/// Picks the correct lazy clipboard adapter for the build target, builds the
+/// shared text injector, and wires both into a `DirectInjectorSink`. The
+/// returned `AppOutput` is ready for the daemon to call `deliver_transcript`
+/// on; clipboard initialization is deferred until first use.
 pub fn build_platform_output(config: &OutputConfig) -> Result<AppOutput<PlatformOutputSink>, OutputError> {
     #[cfg(target_os = "linux")]
     let clipboard = LazyX11ClipboardAdapter::new();
