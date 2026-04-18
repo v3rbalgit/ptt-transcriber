@@ -61,8 +61,7 @@ pub fn default_log_directory() -> PathBuf {
     {
         std::env::var_os("LOCALAPPDATA")
             .or_else(|| std::env::var_os("APPDATA"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("ptt-transcriber")
             .join("logs")
     }
@@ -70,8 +69,7 @@ pub fn default_log_directory() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("Library")
             .join("Logs")
             .join("ptt-transcriber")
@@ -123,8 +121,7 @@ pub fn default_config_path() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("ptt-transcriber")
             .join("ptt-transcriber.toml")
     }
@@ -132,8 +129,7 @@ pub fn default_config_path() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("Library")
             .join("Application Support")
             .join("ptt-transcriber")
@@ -154,8 +150,7 @@ pub fn default_model_directory() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("ptt-transcriber")
             .join("models")
     }
@@ -163,8 +158,7 @@ pub fn default_model_directory() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join("Library")
             .join("Application Support")
             .join("ptt-transcriber")
