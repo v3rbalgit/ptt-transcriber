@@ -1,0 +1,102 @@
+name: Bug report
+description: Report something that's broken or behaves unexpectedly
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug report. Please fill in the fields below so I can reproduce and fix it.
+
+        For security vulnerabilities, please use [private vulnerability reporting](https://github.com/v3rbalgit/ptt-transcriber/security/advisories/new) instead of a public issue.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One- or two-sentence description of the bug.
+      placeholder: "e.g. Transcription returns empty text when the hotkey is held for less than one second."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, in order, that produced the bug?
+      placeholder: |
+        1. Launch ptt-transcriber
+        2. Press and hold Ctrl+Shift+Space
+        3. Say "hello"
+        4. Release
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What actually happened? Include error messages or screenshots if relevant.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "From the tray `Help / About` window, or `ptt-transcriber --version` if available."
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux (X11)
+        - macOS
+        - Windows
+        - Other (please specify below)
+    validations:
+      required: true
+
+  - type: input
+    id: os-details
+    attributes:
+      label: OS version / distro details
+      description: "e.g. Ubuntu 24.04, macOS 14.5 Apple Silicon, Windows 11 23H2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-source
+    attributes:
+      label: How was it installed?
+      options:
+        - GitHub Release installer
+        - Built from source
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: "Last ~50 lines from the log file, if any. Log locations: Linux `~/.local/state/ptt-transcriber/logs/`, macOS `~/Library/Logs/ptt-transcriber/`, Windows `%LOCALAPPDATA%\\ptt-transcriber\\logs\\`."
+      render: text
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Anything else you'd like to add -- workarounds you tried, related issues, hardware specifics.

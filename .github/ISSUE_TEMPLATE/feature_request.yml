@@ -1,0 +1,51 @@
+name: Feature request
+description: Suggest a new feature or an enhancement
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement. Please read the [scope section in CONTRIBUTING.md](../blob/main/CONTRIBUTING.md#scope) first -- some requests (cloud transcription, Wayland support, in-app document editing, etc.) are intentionally out of scope.
+
+        Open a feature request issue *before* writing a PR for anything non-trivial, so we can align on shape and decide scope fit together.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the user-facing situation that the current app doesn't handle well. Focus on the problem, not the implementation.
+      placeholder: "e.g. When I'm in a loud environment, transcriptions pick up background noise and produce nonsense words."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should the app do differently? Be concrete -- UI change, setting, default behavior, etc.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds you've tried or other approaches you thought about.
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Which platforms does this affect?
+      multiple: true
+      options:
+        - Linux (X11)
+        - macOS
+        - Windows
+        - All
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Screenshots, links to similar features in other apps, related issues.
