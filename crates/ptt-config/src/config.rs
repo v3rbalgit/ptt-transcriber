@@ -228,7 +228,7 @@ mod tests {
     fn validation_rejects_empty_transcription_model() {
         let config = AppConfig {
             transcription: TranscriptionConfig {
-                model: "".to_owned(),
+                model: String::new(),
                 ..TranscriptionConfig::default()
             },
             ..AppConfig::default()

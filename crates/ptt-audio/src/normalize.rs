@@ -190,9 +190,10 @@ mod tests {
     #[test]
     fn normalize_rejects_non_finite_samples() {
         let format = AudioFormat::new(16_000, 1).expect("format should be valid");
-        let error =
-            normalize(&CapturedAudio::try_new(format, vec![0.1, f32::NAN]).expect("audio should be structurally valid"))
-                .expect_err("non-finite sample should fail");
+        let error = normalize(
+            &CapturedAudio::try_new(format, vec![0.1, f32::NAN]).expect("audio should be structurally valid"),
+        )
+        .expect_err("non-finite sample should fail");
 
         assert_eq!(error, NormalizationError::NonFiniteSample { index: 1 });
     }
@@ -214,7 +215,8 @@ mod tests {
         let normalized = normalize(&audio).expect("small overshoot should be tolerated");
 
         assert_eq!(normalized.samples(), &[1.0, -1.0]);
-        assert_eq!(normalized.peak_amplitude(), 1.0);
+        // Bit-exact: clamp must produce exactly 1.0 at the upper bound, not 1.0 ± ulp.
+        assert_eq!(normalized.peak_amplitude().to_bits(), 1.0_f32.to_bits());
     }
 
     #[test]
@@ -240,6 +242,7 @@ mod tests {
         let normalized = normalize(&audio).expect("valid audio should normalize");
 
         assert_eq!(normalized.duration_ms(), 0);
-        assert_eq!(normalized.peak_amplitude(), 1.0);
+        // Bit-exact: peak of inputs containing -1.0 must be exactly 1.0 after abs.
+        assert_eq!(normalized.peak_amplitude().to_bits(), 1.0_f32.to_bits());
     }
 }

@@ -294,8 +294,10 @@ mod tests {
         let profile = short_dictation_tuning_profile();
 
         assert_eq!(profile.greedy_best_of, 1);
-        assert_eq!(profile.no_speech_thold, 0.35);
-        assert_eq!(profile.logprob_thold, -1.5);
+        // Bit-exact: thresholds are stored from a const fn with literal values,
+        // so the loaded f32 must round-trip to the exact same bit pattern.
+        assert_eq!(profile.no_speech_thold.to_bits(), 0.35_f32.to_bits());
+        assert_eq!(profile.logprob_thold.to_bits(), (-1.5_f32).to_bits());
     }
 
     #[test]

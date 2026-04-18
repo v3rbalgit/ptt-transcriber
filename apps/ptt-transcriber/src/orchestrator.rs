@@ -92,7 +92,7 @@ where
     }
 
     #[cfg(test)]
-    pub fn state(&self) -> PttState {
+    pub const fn state(&self) -> PttState {
         self.state
     }
 
@@ -127,9 +127,7 @@ mod tests {
 
     use super::*;
     use crate::output::AppOutput;
-    use crate::test_support::{
-        FakeSink, FakeSinkState, FakeTranscriber, normalized_audio_fixture,
-    };
+    use crate::test_support::{FakeSink, FakeSinkState, FakeTranscriber, normalized_audio_fixture};
 
     #[derive(Debug, Clone, Copy)]
     enum FakeRecorderBehavior {

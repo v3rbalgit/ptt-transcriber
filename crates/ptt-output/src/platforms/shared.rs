@@ -91,7 +91,7 @@ impl<C> LazyClipboardAdapter<C> {
     }
 
     #[cfg(test)]
-    pub(super) fn is_initialized(&self) -> bool {
+    pub(super) const fn is_initialized(&self) -> bool {
         self.inner.is_some()
     }
 }
@@ -128,10 +128,7 @@ mod tests {
 
     impl FakeEnigoKeyboard {
         fn success(state: Arc<Mutex<FakeEnigoState>>) -> Self {
-            Self {
-                result: Ok(()),
-                state,
-            }
+            Self { result: Ok(()), state }
         }
 
         fn failure(state: Arc<Mutex<FakeEnigoState>>, message: &str) -> Self {
