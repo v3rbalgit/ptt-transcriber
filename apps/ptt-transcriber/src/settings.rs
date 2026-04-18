@@ -45,10 +45,16 @@ impl From<&AppConfig> for SettingsViewModel {
 }
 
 /// Response sent back to the settings UI after a successful save.
+///
+/// `needs_restart` is `true` when the persisted config differs from the one
+/// already on disk -- in Phase 1 every applicable change requires restarting
+/// the daemon thread to take effect, since the daemon captures its config
+/// once at startup. The UI uses this flag to surface the restart banner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveSettingsResult {
     pub message: String,
     pub config_path: String,
+    pub needs_restart: bool,
 }
 
 #[derive(Debug, Error)]
@@ -82,28 +88,53 @@ pub fn load_settings() -> Result<SettingsViewModel, SettingsError> {
 pub fn save_settings(settings: SettingsViewModel) -> Result<SaveSettingsResult, SettingsError> {
     validate_hotkey(&settings.hotkey_shortcut)?;
 
-    let mut config = load_or_default()?;
-    config.hotkey.shortcut = settings.hotkey_shortcut;
-    config.output.mode = settings.output_mode;
-    config.transcription.gpu.preference = settings.gpu_preference;
-    config.transcription.model = settings.model;
-    config.transcription.model_auto_select = settings.model_auto_select;
-    config.transcription.language = settings.language;
-    config.logging = LoggingConfig {
+    let old_config = load_or_default()?;
+    let mut new_config = old_config.clone();
+    new_config.hotkey.shortcut = settings.hotkey_shortcut;
+    new_config.output.mode = settings.output_mode;
+    new_config.transcription.gpu.preference = settings.gpu_preference;
+    new_config.transcription.model = settings.model;
+    new_config.transcription.model_auto_select = settings.model_auto_select;
+    new_config.transcription.language = settings.language;
+    new_config.logging = LoggingConfig {
         mode: settings.logging_mode,
-        level: config.logging.level,
-        file_path: config.logging.file_path.clone(),
+        level: new_config.logging.level,
+        file_path: new_config.logging.file_path.clone(),
     };
 
-    let path = save_to_default(&config)?;
+    let needs_restart = new_config != old_config;
+    let path = save_to_default(&new_config)?;
+    let message = if needs_restart {
+        "Settings saved. Restart to apply changes.".to_owned()
+    } else {
+        "Settings saved.".to_owned()
+    };
     Ok(SaveSettingsResult {
-        message: "Settings saved. Restart the app to apply changes.".to_owned(),
+        message,
         config_path: path.display().to_string(),
+        needs_restart,
     })
 }
 
+/// Restarts the entire process. Triggered from the settings window when the
+/// user accepts the restart banner. Uses `request_restart` (not `restart`)
+/// because Tauri command handlers run off the main thread, and the docs of
+/// `AppHandle::restart` warn it cannot reliably deliver `RunEvent::Exit`
+/// from a non-main thread.
 #[tauri::command]
-#[expect(clippy::needless_pass_by_value, reason = "tauri command handler requires owned WebviewWindow")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tauri command handler requires owned AppHandle"
+)]
+pub fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tauri command handler requires owned WebviewWindow"
+)]
 pub fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
 }

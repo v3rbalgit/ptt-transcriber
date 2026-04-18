@@ -1,18 +1,9 @@
 const invoke = window.__TAURI__?.core?.invoke;
 
-async function fitWindowToContent() {
-  const win = window.__TAURI__?.window;
-  if (!win) return;
-  const body = document.body;
-  const width = body.offsetWidth + 36;
-  const height = body.offsetHeight + 36;
-  try {
-    await win.getCurrentWindow().setSize(new win.LogicalSize(width, height));
-  } catch (_) {}
-}
-
 const form = document.getElementById('settings-form');
 const message = document.getElementById('message');
+const restartBanner = document.getElementById('restart-banner');
+const restartButton = document.getElementById('restart-now');
 const reloadButton = document.getElementById('reload');
 
 const hotkeyInput = document.getElementById('hotkey');
@@ -123,6 +114,14 @@ function clearMessage() {
   message.textContent = '';
 }
 
+function showRestartBanner() {
+  restartBanner.classList.add('show');
+}
+
+function hideRestartBanner() {
+  restartBanner.classList.remove('show');
+}
+
 function setFormValues(settings) {
   hotkeyInput.value = settings.hotkey_shortcut;
   syncCaptureLabel();
@@ -137,6 +136,7 @@ function setFormValues(settings) {
 
 async function loadSettings() {
   clearMessage();
+  hideRestartBanner();
 
   if (!invoke) {
     showMessage('error', 'The Tauri command bridge is unavailable in this window.');
@@ -154,6 +154,7 @@ async function loadSettings() {
 async function saveSettings(event) {
   event.preventDefault();
   clearMessage();
+  hideRestartBanner();
 
   if (!invoke) {
     showMessage('error', 'The Tauri command bridge is unavailable in this window.');
@@ -172,7 +173,26 @@ async function saveSettings(event) {
 
   try {
     const result = await invoke('save_settings', { settings: payload });
-    showMessage('success', `${result.message} Saved to ${result.config_path}.`);
+    if (result.needs_restart) {
+      // Restart banner replaces the success message: it carries the same
+      // "saved" signal plus the actionable next step, avoiding double noise.
+      showRestartBanner();
+    } else {
+      showMessage('success', `${result.message} Saved to ${result.config_path}.`);
+    }
+  } catch (error) {
+    showMessage('error', String(error));
+  }
+}
+
+async function restartApp() {
+  if (!invoke) {
+    showMessage('error', 'The Tauri command bridge is unavailable in this window.');
+    return;
+  }
+
+  try {
+    await invoke('restart_app');
   } catch (error) {
     showMessage('error', String(error));
   }
@@ -180,6 +200,7 @@ async function saveSettings(event) {
 
 form.addEventListener('submit', saveSettings);
 reloadButton.addEventListener('click', loadSettings);
+restartButton.addEventListener('click', restartApp);
 modelAutoSelectSelect.addEventListener('change', syncModelControls);
 document.getElementById('close-window').addEventListener('click', async () => {
   if (!invoke) {
@@ -192,7 +213,4 @@ document.getElementById('close-window').addEventListener('click', async () => {
     // Avoid falling back to browser close semantics, which can blank the webview.
   }
 });
-window.addEventListener('DOMContentLoaded', async () => {
-  await loadSettings();
-  await fitWindowToContent();
-});
+window.addEventListener('DOMContentLoaded', loadSettings);

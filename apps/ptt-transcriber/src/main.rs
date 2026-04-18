@@ -141,11 +141,10 @@ fn build_tauri_app(
         .invoke_handler(tauri::generate_handler![
             settings::load_settings,
             settings::save_settings,
+            settings::restart_app,
             settings::hide_window
         ])
-        .setup(move |app| {
-            setup_tauri_shell(app, config, logging_guard, &shutdown_for_setup).map_err(Into::into)
-        })
+        .setup(move |app| setup_tauri_shell(app, config, logging_guard, &shutdown_for_setup).map_err(Into::into))
         .on_window_event(|window, event| {
             // The shell keeps a hidden help/about window alive and only quits
             // through the explicit tray action.
@@ -244,11 +243,7 @@ fn spawn_daemon_thread(
     })
 }
 
-fn run_daemon(
-    config: &AppConfig,
-    shutdown: &Arc<AtomicBool>,
-    app_handle: &tauri::AppHandle,
-) -> Result<(), AppError> {
+fn run_daemon(config: &AppConfig, shutdown: &Arc<AtomicBool>, app_handle: &tauri::AppHandle) -> Result<(), AppError> {
     let startup_runtime = build_startup_runtime()?;
     let runtime = startup_runtime.block_on(build_platform_runtime(config))?;
     tracing::info!(mode = ?runtime.output().mode(), "runtime ready");
@@ -258,8 +253,7 @@ fn run_daemon(
     let mut orchestrator = orchestrator::AppOrchestrator::new(runtime, recorder);
     tracing::info!(source = "default-input-device", preroll_ms = 400, "recording adapter ready");
 
-    let mut hotkey_adapter =
-        hotkey::GlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
+    let mut hotkey_adapter = hotkey::GlobalHotkeyAdapter::new(&config.hotkey.shortcut).map_err(StartupError::from)?;
     tracing::info!(shortcut = %config.hotkey.shortcut, "hotkey adapter ready");
     update_shell_status(app_handle, ShellStatus::Ready);
 
@@ -350,7 +344,6 @@ fn update_shell_status(app_handle: &tauri::AppHandle, status: ShellStatus) {
         let _ = tray.set_tooltip(Some(status.tooltip()));
     }
 }
-
 
 #[derive(Debug, PartialEq, Eq)]
 enum CycleControl {
@@ -687,11 +680,10 @@ mod tests {
             |_event| {
                 handled += 1;
                 match handled {
-                    1 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
+                    1 | 3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
                     2 => Err(DaemonLoopError::Hotkey(hotkey::HotkeyError::ListenFailed {
                         message: "transcription failed".to_owned(),
                     })),
-                    3 => Ok(orchestrator::OrchestratorOutcome::RecordingStarted),
                     4 => {
                         successes += 1;
                         shutdown.store(true, Ordering::Relaxed);

@@ -151,6 +151,12 @@
       font: inherit;
       cursor: pointer;
       transition: background 120ms ease;
+      /* Flex centering ignores font metrics for the cross-axis; padding alone
+         leaves text visually high or low for fonts with asymmetric ascenders. */
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
     }
 
     button.primary {
@@ -197,6 +203,27 @@
       color: #fecaca;
     }
 
+    .banner.restart {
+      background: var(--accent-soft);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #bfdbfe;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Higher specificity (3 classes) overrides the generic `.banner.show`
+       so the restart banner uses flex layout for the inline action button. */
+    .banner.restart.show {
+      display: flex;
+    }
+
+    .banner.restart .banner-action {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+    }
+
     .footer-note {
       color: var(--muted);
       font-size: 0.8rem;
@@ -219,6 +246,10 @@
     <p class="lede">Edit the core runtime settings. Changes are saved to the config file and apply after restart.</p>
 
     <div id="message" class="banner" role="status" aria-live="polite"></div>
+    <div id="restart-banner" class="banner restart" role="status" aria-live="polite">
+      <span>Some changes require a restart to take effect.</span>
+      <button type="button" id="restart-now" class="primary banner-action">Restart Now</button>
+    </div>
 
     <form id="settings-form">
       <div class="field">

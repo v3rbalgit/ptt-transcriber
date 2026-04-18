@@ -23,8 +23,8 @@
         "label": "settings",
         "title": "ptt-transcriber Settings",
         "visible": false,
-        "width": 500,
-        "height": 520,
+        "width": 520,
+        "height": 760,
         "resizable": false,
         "center": true,
         "url": "settings.html"

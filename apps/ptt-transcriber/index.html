@@ -127,23 +127,27 @@
       color: var(--muted);
     }
 
+    /* Match the secondary button styling used in settings.html so both
+       windows present a consistent close affordance. */
     .close-btn {
       justify-self: end;
-      padding: 8px 18px;
-      background: transparent;
+      appearance: none;
+      background: #262626;
+      color: var(--fg);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      color: var(--muted);
-      font-size: 0.8125rem;
-      font-family: var(--font-family);
+      border-radius: 8px;
+      padding: 10px 18px;
+      font: inherit;
       cursor: pointer;
-      transition: border-color 0.15s, color 0.15s, background 0.15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      transition: background 120ms ease;
     }
 
     .close-btn:hover {
-      border-color: var(--fg);
-      color: var(--fg);
-      background: rgba(255, 255, 255, 0.04);
+      background: #2f2f2f;
     }
   </style>
 </head>
@@ -186,17 +190,6 @@
     const invoke = window.__TAURI__?.core?.invoke;
     const getVersion = window.__TAURI__?.app?.getVersion;
 
-    async function fitWindowToContent() {
-      const win = window.__TAURI__?.window;
-      if (!win) return;
-      const body = document.body;
-      const width = body.offsetWidth + 36;
-      const height = body.offsetHeight + 36;
-      try {
-        await win.getCurrentWindow().setSize(new win.LogicalSize(width, height));
-      } catch (_) {}
-    }
-
     async function init() {
       // Load live app version
       const verEl = document.getElementById('app-version');
@@ -223,8 +216,6 @@
       } else {
         hotkeyEl.textContent = 'Unavailable';
       }
-
-      await fitWindowToContent();
 
       // Close button
       document.getElementById('close-btn').addEventListener('click', async () => {
