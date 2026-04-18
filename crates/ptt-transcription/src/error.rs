@@ -75,7 +75,10 @@ pub enum TranscriptionError {
     },
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err(Constructor)")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err(Constructor)"
+)]
 impl TranscriptionError {
     pub(crate) fn model_not_found(path: impl Into<String>) -> Self {
         Self::ModelNotFound { path: path.into() }

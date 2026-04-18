@@ -66,7 +66,8 @@ impl WhisperModelManager {
     pub fn new(config: &TranscriptionConfig) -> Self {
         let model_path = config.resolved_model_path();
         let file_name = model_path
-            .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
+            .file_name()
+            .map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
 
         Self {
             model_path,
@@ -95,7 +96,8 @@ impl WhisperModelManager {
     pub fn partial_download_path(&self) -> PathBuf {
         let file_name = self
             .model_path
-            .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
+            .file_name()
+            .map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned());
 
         self.model_path.with_file_name(format!("{file_name}.part"))
     }
@@ -142,7 +144,8 @@ impl WhisperModelManager {
         let config = TranscriptionConfig {
             model: self
                 .model_path
-                .file_name().map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned()),
+                .file_name()
+                .map_or_else(|| "model.bin".to_owned(), |value| value.to_string_lossy().into_owned()),
             language: "en".to_owned(),
             model_auto_select: false,
             model_directory: self.model_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf(),

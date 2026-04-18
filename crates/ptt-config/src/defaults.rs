@@ -142,7 +142,8 @@ pub fn default_config_path() -> PathBuf {
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from)
+        std::env::var_os("HOME")
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join(".config")
             .join("ptt-transcriber")
             .join("ptt-transcriber.toml")
@@ -172,7 +173,8 @@ pub fn default_model_directory() -> PathBuf {
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from)
+        std::env::var_os("HOME")
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join(".config")
             .join("ptt-transcriber")
             .join("models")

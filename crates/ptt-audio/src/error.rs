@@ -96,26 +96,39 @@ pub enum CpalRecorderError {
     Normalization(#[from] NormalizationError),
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err(Constructor)")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err(Constructor)"
+)]
 impl CpalRecorderError {
     pub(crate) fn supported_input_configs(error: impl ToString) -> Self {
-        Self::SupportedInputConfigs { message: error.to_string() }
+        Self::SupportedInputConfigs {
+            message: error.to_string(),
+        }
     }
 
     pub(crate) fn unsupported_input_config(error: impl ToString) -> Self {
-        Self::UnsupportedInputConfig { message: error.to_string() }
+        Self::UnsupportedInputConfig {
+            message: error.to_string(),
+        }
     }
 
     pub(crate) fn build_stream(error: impl ToString) -> Self {
-        Self::BuildStream { message: error.to_string() }
+        Self::BuildStream {
+            message: error.to_string(),
+        }
     }
 
     pub(crate) fn play_stream(error: impl ToString) -> Self {
-        Self::PlayStream { message: error.to_string() }
+        Self::PlayStream {
+            message: error.to_string(),
+        }
     }
 
     pub(crate) fn capture(error: impl ToString) -> Self {
-        Self::Capture { message: error.to_string() }
+        Self::Capture {
+            message: error.to_string(),
+        }
     }
 }
 

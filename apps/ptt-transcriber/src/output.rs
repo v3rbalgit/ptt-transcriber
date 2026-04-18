@@ -6,13 +6,13 @@
 //! injector and delivery logic are shared.
 
 use ptt_config::{OutputConfig, OutputMode};
+use ptt_output::platforms::EnigoTextInjector;
 #[cfg(target_os = "linux")]
 use ptt_output::platforms::linux::LazyX11ClipboardAdapter;
 #[cfg(target_os = "macos")]
 use ptt_output::platforms::macos::LazyMacosClipboardAdapter;
 #[cfg(target_os = "windows")]
 use ptt_output::platforms::windows::LazyWindowsClipboardAdapter;
-use ptt_output::platforms::EnigoTextInjector;
 use ptt_output::{DeliveryMethod, DeliveryMode, DirectInjectorSink, OutputError, OutputSink};
 use ptt_transcription::Transcript;
 

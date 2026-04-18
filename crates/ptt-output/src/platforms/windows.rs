@@ -33,9 +33,7 @@ impl WindowsClipboardAdapter {
 
 impl ClipboardPort for WindowsClipboardAdapter {
     fn write_text(&mut self, text: &str) -> std::result::Result<(), ClipboardFailure> {
-        self.clipboard
-            .set_text(text.to_owned())
-            .map_err(Self::map_write_error)
+        self.clipboard.set_text(text.to_owned()).map_err(Self::map_write_error)
     }
 }
 

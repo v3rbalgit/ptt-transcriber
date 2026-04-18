@@ -64,9 +64,7 @@ mod tests {
 
     use super::*;
     use crate::output::AppOutput;
-    use crate::test_support::{
-        FakeSink, FakeSinkState, FakeTranscriber, normalized_audio_fixture,
-    };
+    use crate::test_support::{FakeSink, FakeSinkState, FakeTranscriber, normalized_audio_fixture};
 
     #[test]
     fn runtime_transcribes_and_delivers() {
