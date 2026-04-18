@@ -204,7 +204,6 @@ impl WhisperModelManager {
             let file = {
                 #[cfg(target_os = "windows")]
                 {
-                    use std::os::windows::fs::OpenOptionsExt;
                     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
                     tokio::fs::OpenOptions::new()
                         .read(true)
