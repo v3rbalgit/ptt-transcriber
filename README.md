@@ -160,6 +160,9 @@ crates/ptt-output       Text injection (enigo) and clipboard (arboard) adapters
 ## Development
 
 ```sh
+# One-time: install the pre-commit hook (runs fmt + clippy on staged .rs files)
+just install-hooks
+
 # Full quality gate (format, lint, test, build)
 just quality
 

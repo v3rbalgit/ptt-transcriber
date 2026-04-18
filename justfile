@@ -3,6 +3,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
+# Points git at the repo's tracked hooks directory so `pre-commit` runs
+# `just fmt` + `just lint` on staged Rust files. One-time per clone.
+install-hooks:
+    git config core.hooksPath .githooks
+    @echo "git hooks installed (core.hooksPath -> .githooks)"
+
 check:
     cargo check --workspace
 

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Pre-commit hook: format check and clippy for the workspace
+
+set -e
+
+STAGED_RS_FILES=$(git diff --cached --name-only --diff-filter=ACMR | grep '\.rs$' || true)
+
+if [ -z "$STAGED_RS_FILES" ]; then
+    exit 0
+fi
+
+echo "==> Rust files changed, running pre-commit checks..."
+
+echo "    Formatting workspace..."
+just fmt
+
+# Re-stage originally staged .rs files so fmt changes are included
+# in the commit. Uses -- to guard against filenames starting with -.
+printf '%s\n' "$STAGED_RS_FILES" | while IFS= read -r file; do
+    git add -- "$file"
+done
+
+echo "    Running clippy..."
+just lint
+
+echo "==> Pre-commit checks passed!"
