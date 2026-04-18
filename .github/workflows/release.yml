@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build (e.g. v0.1.0). Tag must already exist.'
+        required: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-tag:
+    name: Verify tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Full history needed so `git merge-base --is-ancestor` can compare
+          # the tag commit against origin/main.
+          fetch-depth: 0
+
+      - name: Resolve tag name
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check tag descends from main
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          git fetch origin main
+          TAG_SHA=$(git rev-list -n 1 "$TAG")
+          if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
+            echo "::error::Tag $TAG does not descend from origin/main. Releases must be cut from main."
+            exit 1
+          fi
+
+      - name: Check tag matches Cargo.toml workspace version
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          TAG_VERSION="${TAG#v}"
+          # Parse workspace.package.version from root Cargo.toml without
+          # pulling in yq/tomlq. Matches the first `version = "..."` that
+          # appears after `[workspace.package]`.
+          CARGO_VERSION=$(awk '
+            /^\[workspace\.package\]/ { in_section = 1; next }
+            /^\[/ { in_section = 0 }
+            in_section && /^version[[:space:]]*=/ {
+              gsub(/^version[[:space:]]*=[[:space:]]*"/, "")
+              gsub(/".*$/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)
+          echo "Tag version:   $TAG_VERSION"
+          echo "Cargo version: $CARGO_VERSION"
+          if [ "$TAG_VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::Tag $TAG does not match Cargo.toml workspace version $CARGO_VERSION. Use cargo-release so the two stay in sync."
+            exit 1
+          fi
+
+  build:
+    name: Build ${{ matrix.os }}
+    needs: verify-tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            features: gpu-vulkan
+          - os: macos-latest
+            features: gpu-metal
+          - os: windows-latest
+            features: gpu-vulkan
+
+    runs-on: ${{ matrix.os }}
+    env:
+      # whisper.cpp's Vulkan backend requires this off on runners that lack
+      # the coopmat2 GLSL compiler extension; ignored by non-Vulkan builds.
+      GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT: OFF
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build + Vulkan deps
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libvulkan-dev
+
+      - name: Install Vulkan SDK (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: humbletim/setup-vulkan-sdk@v1.2.1
+        with:
+          vulkan-query-version: 1.3.290.0
+          vulkan-components: Vulkan-Headers, Vulkan-Loader
+          vulkan-use-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.os }}
+
+      - name: Build and upload to draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/ptt-transcriber
+          tagName: ${{ needs.verify-tag.outputs.tag }}
+          releaseName: 'ptt-transcriber ${{ needs.verify-tag.outputs.tag }}'
+          releaseBody: 'See [CHANGELOG.md](https://github.com/v3rbalgit/ptt-transcriber/blob/main/CHANGELOG.md) for details.'
+          releaseDraft: true
+          prerelease: false
+          args: --features ${{ matrix.features }}

@@ -1,0 +1,51 @@
+# cargo-release workspace configuration.
+#
+# Solo-maintainer workflow: `cargo release patch|minor|major` bumps the
+# workspace version in Cargo.toml, rewrites CHANGELOG.md, commits, creates
+# an annotated `v{version}` tag, and pushes. The tag push triggers the
+# release workflow in CI which builds installers and drafts a GH Release.
+
+# Keep every workspace crate on the same version -- the app and its
+# internal crates move in lockstep.
+shared-version = true
+
+# Single commit for all workspace crate bumps, not one per crate.
+consolidate-commits = true
+
+# This is an app + internal crates, not a library intended for crates.io.
+publish = false
+
+# Only release from main. cargo-release refuses to run elsewhere.
+allow-branch = ["main"]
+
+# Don't require signed commits/tags by default. Override locally if you have
+# GPG set up (`sign-commit = true`, `sign-tag = true`).
+sign-commit = false
+sign-tag = false
+
+# Cargo builds and tests run before the bump lands -- catches issues before
+# the tag is pushed.
+verify = true
+
+pre-release-commit-message = "chore: release {{version}}"
+tag-message = "Release {{version}}"
+
+# Transform CHANGELOG.md's [Unreleased] header into a dated release section,
+# and rewrite the comparison link at the bottom so it points to the new
+# baseline. `exactly = 1` fails if the pattern doesn't match, catching
+# CHANGELOG drift before we ship a stale one.
+
+[[pre-release-replacements]]
+file = "CHANGELOG.md"
+search = "^## \\[Unreleased\\]$"
+replace = """## [Unreleased]
+
+## [{{version}}] - {{date}}"""
+exactly = 1
+
+[[pre-release-replacements]]
+file = "CHANGELOG.md"
+search = "^\\[Unreleased\\]: .*$"
+replace = """[Unreleased]: https://github.com/v3rbalgit/ptt-transcriber/compare/v{{version}}...HEAD
+[{{version}}]: https://github.com/v3rbalgit/ptt-transcriber/releases/tag/v{{version}}"""
+exactly = 1
