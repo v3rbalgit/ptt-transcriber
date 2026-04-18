@@ -21,21 +21,25 @@ Plan for turning ptt-transcriber into a proper open-source project. This is the 
 
 **Why first:** catches regressions on every push, and the matrix build surfaces platform-specific breakage while the repo is still private and the consequences are low.
 
-- [ ] `.github/workflows/ci.yml` -- on push to `main` and on PRs: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`
-- [ ] Matrix: ubuntu-latest, macos-latest, windows-latest
-- [ ] Pin toolchain via `rust-toolchain.toml` (already present)
-- [ ] Verify green on a test push before moving on
+- [x] `.github/workflows/ci.yml` -- on push to `main` and on PRs: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`
+- [x] Matrix: ubuntu-latest, macos-latest, windows-latest
+- [x] Pin toolchain via `rust-toolchain.toml` (already present)
+- [x] Verify green on a test push before moving on
 
 ### 2. Release pipeline
 
 **Why next:** forces us to actually produce installers for each OS and catch packaging problems while there are no users yet.
 
-- [ ] `.github/workflows/release.yml` using `tauri-apps/tauri-action`
-- [ ] Trigger: pushing a git tag of shape `v*.*.*`
-- [ ] Matrix: ubuntu-latest (`.deb`, `.AppImage`), macos-latest (`.dmg`), windows-latest (`.msi`, `.exe`)
-- [ ] GPU backend selection for release artifacts: CPU + Vulkan on Linux/Windows, Metal on macOS. CUDA stays as an opt-in feature flag for build-from-source, not a release artifact.
-- [ ] Workflow creates a GitHub Release (draft), uploads installers as assets
-- [ ] Manual review before publishing the draft release
+- [x] `.github/workflows/release.yml` using `tauri-apps/tauri-action`
+- [x] Trigger: pushing a git tag of shape `v*.*.*` (+ `workflow_dispatch` for manual rebuilds of an existing tag)
+- [x] Matrix: ubuntu-latest (`.deb`, `.AppImage`), macos-latest (`.dmg`), windows-latest (`.msi`, `.exe`)
+- [x] GPU backend selection for release artifacts: CPU + Vulkan on Linux/Windows, Metal on macOS. CUDA stays as an opt-in feature flag for build-from-source, not a release artifact.
+- [x] Workflow creates a GitHub Release (draft), uploads installers as assets
+- [x] Manual review before publishing the draft release
+- [x] Belt-and-braces: pre-build `verify-tag` job fails if the tag doesn't descend from `main` or doesn't match `Cargo.toml` workspace version
+- [x] `cargo-release` + `release.toml` drive version bump + CHANGELOG rewrite + tag creation from a single command (see `docs/releasing.md`)
+- [x] `CHANGELOG.md` scaffolded (pulled forward from step 4.1) -- `cargo-release` rewrites it on each release
+- [x] Multi-resolution `icons/icon.icns` generated for macOS bundling
 
 ### 3. First private release (v0.1.0)
 
@@ -53,7 +57,7 @@ Plan for turning ptt-transcriber into a proper open-source project. This is the 
 
 **Why:** signals to visitors that the project is maintained and tells them how to interact with it.
 
-- [ ] `CHANGELOG.md` -- Keep a Changelog format. One `## [Unreleased]` section above the latest release. Forces us to think about what users see.
+- [x] `CHANGELOG.md` -- Keep a Changelog format. One `## [Unreleased]` section above the latest release. Forces us to think about what users see. *(pulled forward into step 2)*
 - [ ] `CONTRIBUTING.md` -- short. How to build, what kinds of PRs I'll consider, "open an issue before a big PR". Link to `.github/` templates.
 - [ ] `SECURITY.md` -- where to report vulnerabilities (private GitHub security advisories + maintainer email).
 - [ ] `CODE_OF_CONDUCT.md` -- Contributor Covenant v2.1 boilerplate.
