@@ -93,10 +93,6 @@ fn parse_hotkey(shortcut: &str) -> Result<HotKey, HotkeyError> {
     HotKey::from_str(shortcut).map_err(|error| HotkeyError::invalid_shortcut(shortcut, error))
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err closures"
-)]
 impl HotkeyError {
     fn invalid_shortcut(shortcut: &str, error: HotKeyParseError) -> Self {
         Self::InvalidShortcut {

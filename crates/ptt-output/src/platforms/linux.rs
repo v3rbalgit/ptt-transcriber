@@ -22,10 +22,6 @@ impl X11ClipboardAdapter {
         Ok(Self { clipboard })
     }
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "called as map_err callback which passes the error by value"
-    )]
     fn map_write_error(error: ArboardError) -> ClipboardFailure {
         ClipboardFailure::Write {
             message: error.to_string(),

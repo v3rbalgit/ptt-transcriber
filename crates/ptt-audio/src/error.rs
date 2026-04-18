@@ -96,10 +96,6 @@ pub enum CpalRecorderError {
     Normalization(#[from] NormalizationError),
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "impl ToString is consumed by .to_string(); callers pass errors directly via .map_err(Constructor)"
-)]
 impl CpalRecorderError {
     pub(crate) fn supported_input_configs(error: impl ToString) -> Self {
         Self::SupportedInputConfigs {

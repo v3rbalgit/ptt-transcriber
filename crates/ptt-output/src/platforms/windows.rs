@@ -16,6 +16,7 @@ pub struct WindowsClipboardAdapter {
 }
 
 impl WindowsClipboardAdapter {
+    /// Creates a new Windows clipboard adapter backed by `arboard`.
     pub fn new() -> Result<Self, ClipboardFailure> {
         let clipboard = Clipboard::new().map_err(|error| ClipboardFailure::Init {
             message: error.to_string(),

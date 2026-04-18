@@ -34,6 +34,7 @@ impl EnigoTextInjector {
 
 #[cfg(target_os = "macos")]
 impl EnigoTextInjector {
+    /// Creates a text injector backed by the platform's enigo keyboard.
     pub fn new() -> Result<Self, TextInjectionFailure> {
         Ok(Self::from_keyboard(super::macos::MacosEnigoKeyboard::new()?))
     }
@@ -41,6 +42,7 @@ impl EnigoTextInjector {
 
 #[cfg(target_os = "windows")]
 impl EnigoTextInjector {
+    /// Creates a text injector backed by the platform's enigo keyboard.
     pub fn new() -> Result<Self, TextInjectionFailure> {
         Ok(Self::from_keyboard(super::windows::WindowsEnigoKeyboard::new()?))
     }

@@ -18,6 +18,7 @@ pub struct MacosClipboardAdapter {
 }
 
 impl MacosClipboardAdapter {
+    /// Creates a new macOS clipboard adapter backed by `arboard`.
     pub fn new() -> Result<Self, ClipboardFailure> {
         let clipboard = Clipboard::new().map_err(|error| ClipboardFailure::Init {
             message: error.to_string(),

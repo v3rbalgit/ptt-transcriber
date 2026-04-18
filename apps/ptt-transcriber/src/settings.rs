@@ -160,10 +160,6 @@ pub fn load_settings() -> Result<SettingsViewModel, SettingsError> {
 ///    new file.
 /// 6. Return `needs_restart` so the UI knows whether to surface the banner.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "tauri command handler requires owned State"
-)]
 pub fn save_settings(
     settings: SettingsViewModel,
     control: tauri::State<'_, Sender<DaemonControl>>,
@@ -216,10 +212,6 @@ pub fn save_settings(
 /// `AppHandle::restart` warn it cannot reliably deliver `RunEvent::Exit`
 /// from a non-main thread.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "tauri command handler requires owned AppHandle"
-)]
 pub fn restart_app(app: tauri::AppHandle) {
     app.request_restart();
 }
@@ -228,10 +220,6 @@ pub fn restart_app(app: tauri::AppHandle) {
 /// settings and about windows so their Close button doesn't terminate the
 /// webview -- the tray menu is the only quit affordance.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "tauri command handler requires owned WebviewWindow"
-)]
 pub fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
 }
