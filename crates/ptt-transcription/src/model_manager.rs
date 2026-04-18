@@ -193,19 +193,35 @@ impl WhisperModelManager {
         tracing::info!(bytes_downloaded, max_download_bytes, "downloading whisper model");
     }
 
-    /// Forces a directory-entry flush after a rename so the new filename is
-    /// durable across power loss. Not defined on Windows -- NTFS doesn't
-    /// support opening a directory handle for fsync, and the rename is already
-    /// journaled metadata there.
-    #[cfg(not(target_os = "windows"))]
+    /// Forces a directory-entry flush after the download rename so the new
+    /// filename is durable across power loss. Windows needs
+    /// `FILE_FLAG_BACKUP_SEMANTICS` to open a directory handle -- without it
+    /// `tokio::fs::File::open` fails with `PermissionDenied`; we set the flag
+    /// via `OpenOptionsExt` on Windows and then `sync_all` dispatches to
+    /// `FlushFileBuffers` on the directory handle.
     async fn sync_parent_directory(&self) -> Result<()> {
         if let Some(parent) = self.model_path.parent() {
-            tokio::fs::File::open(parent)
-                .await
-                .map_err(|error| self.download_error(error))?
-                .sync_all()
-                .await
-                .map_err(|error| self.download_error(error))?;
+            let file = {
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+                    tokio::fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                        .open(parent)
+                        .await
+                        .map_err(|error| self.download_error(error))?
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    tokio::fs::File::open(parent)
+                        .await
+                        .map_err(|error| self.download_error(error))?
+                }
+            };
+
+            file.sync_all().await.map_err(|error| self.download_error(error))?;
         }
 
         Ok(())
@@ -309,7 +325,6 @@ impl WhisperModelManager {
         tokio::fs::rename(&partial_path, &self.model_path)
             .await
             .map_err(|error| self.download_error(error))?;
-        #[cfg(not(target_os = "windows"))]
         self.sync_parent_directory().await?;
 
         Ok(self.model_path.clone())

@@ -66,7 +66,9 @@ pub enum ConfigSaveError {
         #[source]
         source: std::io::Error,
     },
-    /// The parent directory could not be fsynced after rename.
+    /// The parent directory could not be fsynced after rename. On Windows the
+    /// handle is opened with `FILE_FLAG_BACKUP_SEMANTICS` via the save helper,
+    /// so this fires on real I/O failure rather than a missing-flag error.
     #[error("failed to persist config directory at {path}: {source}")]
     SyncDirectory {
         /// Directory path.

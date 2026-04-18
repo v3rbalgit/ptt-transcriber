@@ -42,7 +42,7 @@ pub fn save_to_path(path: impl AsRef<Path>, config: &AppConfig) -> Result<(), Co
         source,
     })?;
 
-    fs::File::open(parent)
+    open_directory_for_sync(parent)
         .and_then(|file| file.sync_all())
         .map_err(|source| ConfigSaveError::SyncDirectory {
             path: parent.to_path_buf(),
@@ -50,6 +50,30 @@ pub fn save_to_path(path: impl AsRef<Path>, config: &AppConfig) -> Result<(), Co
         })?;
 
     Ok(())
+}
+
+/// Opens a directory handle suitable for `sync_all` / FlushFileBuffers.
+///
+/// Windows' `CreateFileW` refuses to open a directory without the
+/// `FILE_FLAG_BACKUP_SEMANTICS` flag, which Rust's default `File::open`
+/// doesn't set -- hence the platform-specific split. Without this helper
+/// the naive open would fail with `PermissionDenied` on Windows, leaving
+/// the rename unflushed at the filesystem-metadata level.
+fn open_directory_for_sync(path: &Path) -> std::io::Result<fs::File> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // winapi constant; avoid a windows-sys dep just for one flag value.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::File::open(path)
+    }
 }
 
 /// Saves configuration to the platform default config path.
