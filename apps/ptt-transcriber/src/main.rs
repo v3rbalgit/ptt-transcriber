@@ -359,7 +359,13 @@ fn show_window(app: &tauri::AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.show();
         let _ = window.unminimize();
+        // X11 (and many other platforms) refuse programmatic focus stealing
+        // unless the requesting window is currently topmost. Toggle the
+        // always-on-top flag for one frame to satisfy that check, then drop
+        // it so the window doesn't actually stay above everything.
+        let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
+        let _ = window.set_always_on_top(false);
     }
 }
 

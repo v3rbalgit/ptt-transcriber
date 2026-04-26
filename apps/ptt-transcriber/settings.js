@@ -214,3 +214,17 @@ document.getElementById('close-window').addEventListener('click', async () => {
   }
 });
 window.addEventListener('DOMContentLoaded', loadSettings);
+
+// The window is hidden (not destroyed) on close, so JS state survives across
+// show/hide cycles. Without this listener, a stale "Settings applied." or
+// error banner persists from a previous session. The restart banner is
+// intentionally NOT cleared here -- it represents a saved-but-not-applied
+// change, which remains true until the user restarts.
+const tauriWindow = window.__TAURI__?.window?.getCurrentWindow?.();
+if (tauriWindow) {
+  tauriWindow.onFocusChanged(({ payload: focused }) => {
+    if (focused) {
+      clearMessage();
+    }
+  });
+}
