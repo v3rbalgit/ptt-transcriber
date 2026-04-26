@@ -36,11 +36,16 @@ just install-hooks
 # Run the full quality gate the way CI does
 just quality
 
-# Run the app locally (CPU-only default)
-cargo run -p ptt-transcriber
+# Run the app locally (CPU is the default; pick a backend recipe for GPU)
+just run                     # CPU
+just run-vulkan              # Vulkan (Linux/Windows)
+just run-metal               # Metal (macOS)
+just run-cuda                # CUDA (Linux/Windows, NVIDIA, hard-coded sm_86)
 ```
 
-GPU builds use Cargo features: `gpu-metal` on macOS, `gpu-vulkan` on Linux/Windows, `gpu-cuda` for NVIDIA on Linux/Windows (advanced). The `justfile` has per-backend recipes.
+For a watch-and-rerun loop while iterating, install [`cargo-watch`](https://github.com/watchexec/cargo-watch) (`cargo install cargo-watch`) and use `just dev`, `just dev-vulkan`, `just dev-metal`, or `just dev-cuda`. Each rebuilds and relaunches on source changes.
+
+The `justfile` has per-backend `gpu-*-test`, `gpu-*-lint`, and `gpu-*-build` recipes for non-default GPU validation outside the main `just quality` flow.
 
 ## Quality bar
 
