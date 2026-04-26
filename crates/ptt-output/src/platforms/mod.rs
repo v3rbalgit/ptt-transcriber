@@ -1,12 +1,13 @@
 //! Platform-specific output adapters.
 //!
-//! Shared abstractions (`EnigoTextInjector`, `LazyClipboardAdapter`) live in
-//! the private `shared` module. Each platform module provides only the
-//! genuinely OS-specific pieces: clipboard write behavior and enigo settings.
+//! Shared abstractions (`EnigoTextInjector`, `LazyEnigoTextInjector`,
+//! `LazyClipboardAdapter`) live in the private `shared` module. Each platform
+//! module provides only the genuinely OS-specific pieces: clipboard write
+//! behavior and enigo settings.
 
 mod shared;
 
-pub use shared::EnigoTextInjector;
+pub use shared::{EnigoTextInjector, LazyEnigoTextInjector};
 
 /// Linux X11 clipboard and text injection adapters.
 #[cfg(target_os = "linux")]

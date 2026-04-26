@@ -183,18 +183,24 @@ pub fn save_settings(
     let changes = ConfigChangeSet::between(&old_config, &new_config);
     let path = save_to_default(&new_config)?;
 
-    // Forward live updates after the file is persisted -- the file is the
-    // source of truth, the channel is best-effort. If the daemon thread has
-    // exited (receiver dropped), we log and proceed; the next launch reads the
-    // saved file regardless.
+    // Forward live updates after the file is persisted. The file is the
+    // source of truth; the channel is best-effort delivery to a daemon that
+    // may not be alive. A `SendError` here means the daemon thread exited
+    // (e.g., text-injector init failed at startup) -- we still saved the
+    // file but the user must restart to pick the change up. We surface that
+    // by promoting the response to needs_restart with a different message.
+    let mut daemon_unreachable = false;
     for message in changes.live_messages() {
         if let Err(error) = control.send(message) {
-            tracing::warn!(%error, "failed to deliver live config update");
+            tracing::warn!(%error, "failed to deliver live config update; daemon thread is not running");
+            daemon_unreachable = true;
         }
     }
 
-    let needs_restart = changes.requires_restart();
-    let message = if needs_restart {
+    let needs_restart = changes.requires_restart() || daemon_unreachable;
+    let message = if daemon_unreachable {
+        "Settings saved, but the background daemon isn't responding. Restart to apply.".to_owned()
+    } else if needs_restart {
         "Settings saved. Restart to apply changes.".to_owned()
     } else {
         "Settings applied.".to_owned()

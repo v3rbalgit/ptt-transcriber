@@ -6,7 +6,7 @@
 //! injector and delivery logic are shared.
 
 use ptt_config::{OutputConfig, OutputMode};
-use ptt_output::platforms::EnigoTextInjector;
+use ptt_output::platforms::LazyEnigoTextInjector;
 #[cfg(target_os = "linux")]
 use ptt_output::platforms::linux::LazyX11ClipboardAdapter;
 #[cfg(target_os = "macos")]
@@ -17,11 +17,11 @@ use ptt_output::{DeliveryMethod, DeliveryMode, DirectInjectorSink, OutputError, 
 use ptt_transcription::Transcript;
 
 #[cfg(target_os = "linux")]
-pub type PlatformOutputSink = DirectInjectorSink<LazyX11ClipboardAdapter, EnigoTextInjector>;
+pub type PlatformOutputSink = DirectInjectorSink<LazyX11ClipboardAdapter, LazyEnigoTextInjector>;
 #[cfg(target_os = "macos")]
-pub type PlatformOutputSink = DirectInjectorSink<LazyMacosClipboardAdapter, EnigoTextInjector>;
+pub type PlatformOutputSink = DirectInjectorSink<LazyMacosClipboardAdapter, LazyEnigoTextInjector>;
 #[cfg(target_os = "windows")]
-pub type PlatformOutputSink = DirectInjectorSink<LazyWindowsClipboardAdapter, EnigoTextInjector>;
+pub type PlatformOutputSink = DirectInjectorSink<LazyWindowsClipboardAdapter, LazyEnigoTextInjector>;
 
 /// Pairs an `OutputSink` with a `DeliveryMode` so callers only need to pass
 /// the transcript, not repeat the mode on every delivery call.
@@ -76,11 +76,16 @@ pub const fn delivery_mode_from_config(config: &OutputConfig) -> DeliveryMode {
 
 /// Constructs the platform-specific `AppOutput` from config.
 ///
-/// Picks the correct lazy clipboard adapter for the build target, builds the
-/// shared text injector, and wires both into a `DirectInjectorSink`. The
-/// returned `AppOutput` is ready for the daemon to call `deliver_transcript`
-/// on; clipboard initialization is deferred until first use.
-pub fn build_platform_output(config: &OutputConfig) -> Result<AppOutput<PlatformOutputSink>, OutputError> {
+/// Picks the correct lazy clipboard adapter for the build target, pairs it
+/// with a lazy text injector, and wires both into a `DirectInjectorSink`.
+/// Both adapters defer their underlying OS-resource acquisition until first
+/// use -- this keeps clipboard-only output mode usable on hosts where the
+/// X11 text-injection backend can't initialize (e.g. when many keyboard
+/// layout groups have exhausted free keycodes), and turns inject-mode init
+/// failures into per-call clipboard fallbacks instead of daemon bootstrap
+/// crashes. No fallible setup happens here -- hence the bare `AppOutput`
+/// return rather than `Result`.
+pub fn build_platform_output(config: &OutputConfig) -> AppOutput<PlatformOutputSink> {
     #[cfg(target_os = "linux")]
     let clipboard = LazyX11ClipboardAdapter::new();
     #[cfg(target_os = "macos")]
@@ -88,9 +93,9 @@ pub fn build_platform_output(config: &OutputConfig) -> Result<AppOutput<Platform
     #[cfg(target_os = "windows")]
     let clipboard = LazyWindowsClipboardAdapter::new();
 
-    let injector = EnigoTextInjector::new().map_err(OutputError::from)?;
+    let injector = LazyEnigoTextInjector::new();
     let sink = DirectInjectorSink::new(clipboard, injector);
-    Ok(AppOutput::new(sink, delivery_mode_from_config(config)))
+    AppOutput::new(sink, delivery_mode_from_config(config))
 }
 
 #[cfg(test)]

@@ -300,7 +300,7 @@ fn run_daemon(
 
 async fn build_platform_runtime(config: &AppConfig) -> Result<runtime::PlatformRuntime, StartupError> {
     let transcriber = ensure_model_ready(&config.transcription).await?;
-    let output = output::build_platform_output(&config.output)?;
+    let output = output::build_platform_output(&config.output);
     Ok(runtime::AppRuntime::new(transcriber, output))
 }
 

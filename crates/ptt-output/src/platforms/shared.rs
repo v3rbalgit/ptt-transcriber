@@ -63,6 +63,48 @@ impl TextInjector for EnigoTextInjector {
     }
 }
 
+/// Lazily initializes an `EnigoTextInjector` on first injection.
+///
+/// `EnigoTextInjector::new()` connects to the platform input backend (X11
+/// XTest on Linux, CGEvent on macOS, SendInput on Windows). On X11 with
+/// many keyboard layout groups loaded, that connection can fail at
+/// construction time because enigo's x11rb backend exhausts free keycodes
+/// trying to reserve a slot to remap. Deferring construction lets
+/// clipboard-only output mode work even on systems where the injector
+/// would otherwise refuse to initialize, and turns the failure mode for
+/// inject mode into a per-call clipboard fallback rather than a daemon
+/// bootstrap crash.
+#[derive(Default)]
+pub struct LazyEnigoTextInjector {
+    inner: Option<EnigoTextInjector>,
+}
+
+impl LazyEnigoTextInjector {
+    /// Creates an uninitialized injector. The underlying enigo connection is
+    /// established on the first call to `inject_text`.
+    pub const fn new() -> Self {
+        Self { inner: None }
+    }
+
+    #[cfg(test)]
+    pub(super) const fn is_initialized(&self) -> bool {
+        self.inner.is_some()
+    }
+}
+
+impl TextInjector for LazyEnigoTextInjector {
+    fn inject_text(&mut self, text: &str) -> std::result::Result<(), TextInjectionFailure> {
+        let injector = match self.inner.as_mut() {
+            Some(injector) => injector,
+            None => {
+                self.inner = Some(EnigoTextInjector::new()?);
+                self.inner.as_mut().expect("injector was just initialized")
+            }
+        };
+        injector.inject_text(text)
+    }
+}
+
 /// Lazy initialization trait for clipboard adapters.
 ///
 /// Each platform clipboard type implements this with its platform-specific
@@ -164,6 +206,15 @@ mod tests {
                 injected_texts: vec!["hello enigo".to_owned()],
             }
         );
+    }
+
+    #[test]
+    fn lazy_text_injector_starts_uninitialized() {
+        // The platform-specific EnigoTextInjector::new() isn't called until
+        // the first inject_text -- this guards against accidental eager init
+        // (which would defeat the whole point on X11 keycode-exhausted hosts).
+        let injector = LazyEnigoTextInjector::new();
+        assert!(!injector.is_initialized());
     }
 
     #[test]
