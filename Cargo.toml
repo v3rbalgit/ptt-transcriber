@@ -81,7 +81,7 @@ unimplemented = "warn"
 
 [workspace.dependencies]
 arboard = "3.6.1"
-tauri = { version = "2.10.3", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.11.1", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2.4.1"
 cpal = "0.17.3"
 enigo = "0.6.1"
