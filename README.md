@@ -26,6 +26,8 @@ Transcription runs locally via [whisper.cpp](https://github.com/ggerganov/whispe
 
 ## Install
 
+Pre-built Linux and Windows binaries require an x86-64 CPU with AVX2 (Intel Haswell / AMD Excavator, 2013+). Older CPUs need a [build from source](CONTRIBUTING.md). macOS binaries are Apple Silicon only.
+
 ### Linux (X11)
 
 Download the `.AppImage` or `.deb` from the [latest release](https://github.com/v3rbalgit/ptt-transcriber/releases/latest).
@@ -65,7 +67,7 @@ The tray menu provides status, settings, help/about, config folder access, and a
 Settings are stored in a TOML file and can be edited through the tray menu (Settings) or by hand.
 
 | Platform | Config path |
-|----------|-------------|
+| ---------- | ------------- |
 | Linux | `~/.config/ptt-transcriber/ptt-transcriber.toml` |
 | macOS | `~/Library/Application Support/ptt-transcriber/ptt-transcriber.toml` |
 | Windows | `%APPDATA%\ptt-transcriber\ptt-transcriber.toml` |
@@ -107,7 +109,7 @@ The global push-to-talk shortcut. Default: `Ctrl+Shift+Space`. Supports modifier
 **Model auto-select** -- When enabled (default), the app picks a Whisper model based on available RAM and GPU:
 
 | Conditions | Model | Size |
-|------------|-------|------|
+| ------------ | ------- | ------ |
 | 16+ GB RAM, GPU | Large v3 Turbo | ~547 MB |
 | 8+ GB RAM, GPU, English | Medium English | ~514 MB |
 | 8+ GB RAM, GPU, multilingual | Medium | ~514 MB |
@@ -133,7 +135,7 @@ When auto-select is off, you choose a model preset manually.
 Log files are written to:
 
 | Platform | Log directory |
-|----------|---------------|
+| ---------- | --------------- |
 | Linux | `~/.local/state/ptt-transcriber/logs/` |
 | macOS | `~/Library/Logs/ptt-transcriber/` |
 | Windows | `%LOCALAPPDATA%\ptt-transcriber\logs\` |

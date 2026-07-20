@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known limitations
 
 - Wayland is not supported (global hotkeys and synthetic input lack stable APIs).
+- Pre-built Linux/Windows binaries require an x86-64 CPU with AVX2 (2013+); macOS binaries are Apple Silicon only.
 - Binaries are not code-signed: macOS Gatekeeper and Windows SmartScreen will warn on first run. See install instructions for the per-platform workaround.
 
 [Unreleased]: https://github.com/v3rbalgit/ptt-transcriber/compare/v0.1.0...HEAD

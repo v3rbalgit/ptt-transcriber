@@ -155,6 +155,18 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: echo "RUSTFLAGS=-C link-arg=$(clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a" >> "$GITHUB_ENV"
 
+      # Runner-native CPU flags (AMX/AVX-512) SIGILL on user machines;
+      # GGML_NATIVE=OFF gives the portable AVX2 baseline llama.cpp ships.
+      # Apple Silicon stays native, matching llama.cpp's arm64 releases.
+      - name: Force portable ggml CPU baseline (Linux/Windows)
+        if: matrix.os != 'macos-latest'
+        shell: bash
+        run: |
+          toolchain="$RUNNER_TEMP/portable-cpu.cmake"
+          echo 'set(GGML_NATIVE OFF CACHE BOOL "" FORCE)' > "$toolchain"
+          if [ "$RUNNER_OS" = "Windows" ]; then toolchain="$(cygpath -m "$toolchain")"; fi
+          echo "CMAKE_TOOLCHAIN_FILE=$toolchain" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
