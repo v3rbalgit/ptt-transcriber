@@ -9,6 +9,11 @@
 # internal crates move in lockstep.
 shared-version = true
 
+# One shared `v{version}` tag for the whole workspace. Without this,
+# cargo-release prefixes each tag with the crate name (`ptt-audio-v0.1.0`,
+# ...) and the release workflow's `v*.*.*` trigger never fires.
+tag-prefix = ""
+
 # Single commit for all workspace crate bumps, not one per crate.
 consolidate-commits = true
 
