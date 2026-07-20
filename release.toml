@@ -30,22 +30,8 @@ verify = true
 pre-release-commit-message = "chore: release {{version}}"
 tag-message = "Release {{version}}"
 
-# Transform CHANGELOG.md's [Unreleased] header into a dated release section,
-# and rewrite the comparison link at the bottom so it points to the new
-# baseline. `exactly = 1` fails if the pattern doesn't match, catching
-# CHANGELOG drift before we ship a stale one.
-
-[[pre-release-replacements]]
-file = "CHANGELOG.md"
-search = "^## \\[Unreleased\\]$"
-replace = """## [Unreleased]
-
-## [{{version}}] - {{date}}"""
-exactly = 1
-
-[[pre-release-replacements]]
-file = "CHANGELOG.md"
-search = "^\\[Unreleased\\]: .*$"
-replace = """[Unreleased]: https://github.com/v3rbalgit/ptt-transcriber/compare/v{{version}}...HEAD
-[{{version}}]: https://github.com/v3rbalgit/ptt-transcriber/releases/tag/v{{version}}"""
-exactly = 1
+# The CHANGELOG.md pre-release replacements live in the app package's
+# `[package.metadata.release]` (apps/ptt-transcriber/Cargo.toml), not here:
+# workspace-level replacements are applied per member crate, and the library
+# crates have no CHANGELOG.md of their own -- the root changelog belongs to
+# the app.
