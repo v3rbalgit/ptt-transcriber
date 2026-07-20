@@ -34,11 +34,8 @@ tracing-subscriber.workspace = true
 [lints]
 workspace = true
 
-# Transform the root CHANGELOG.md's [Unreleased] header into a dated release
-# section and update the link footers. Defined here (not in the workspace
-# release.toml) because cargo-release applies replacements per member crate
-# and only the app owns the changelog. `exactly = 1` fails if the pattern
-# doesn't match, catching CHANGELOG drift before we ship a stale one.
+# Date the root CHANGELOG's [Unreleased] section on release. Lives here
+# because workspace-level replacements run per member crate.
 [[package.metadata.release.pre-release-replacements]]
 file = "../../CHANGELOG.md"
 search = "^## \\[Unreleased\\]$"

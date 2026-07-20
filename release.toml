@@ -9,9 +9,8 @@
 # internal crates move in lockstep.
 shared-version = true
 
-# One shared `v{version}` tag for the whole workspace. Without this,
-# cargo-release prefixes each tag with the crate name (`ptt-audio-v0.1.0`,
-# ...) and the release workflow's `v*.*.*` trigger never fires.
+# One shared v{version} tag; the default per-crate prefix would never
+# match the release workflow's v*.*.* trigger.
 tag-prefix = ""
 
 # Single commit for all workspace crate bumps, not one per crate.
@@ -23,8 +22,7 @@ publish = false
 # Only release from main. cargo-release refuses to run elsewhere.
 allow-branch = ["main"]
 
-# Sign the release commit and tag with the maintainer's GPG key. Signing is
-# smartcard-backed: expect a physical touch prompt during `cargo release`.
+# Smartcard-backed: expect a touch prompt during `cargo release`.
 sign-commit = true
 sign-tag = true
 
@@ -35,8 +33,5 @@ verify = true
 pre-release-commit-message = "chore: release {{version}}"
 tag-message = "Release {{version}}"
 
-# The CHANGELOG.md pre-release replacements live in the app package's
-# `[package.metadata.release]` (apps/ptt-transcriber/Cargo.toml), not here:
-# workspace-level replacements are applied per member crate, and the library
-# crates have no CHANGELOG.md of their own -- the root changelog belongs to
-# the app.
+# CHANGELOG replacements live in apps/ptt-transcriber/Cargo.toml:
+# workspace-level replacements would run per member crate.

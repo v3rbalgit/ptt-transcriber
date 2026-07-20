@@ -13,9 +13,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
-# tauri-action creates the draft release and uploads installer assets with
-# GITHUB_TOKEN; without this the default read-only token gets "Resource not
-# accessible by integration" on release creation.
+# tauri-action needs write access to create the draft release.
 permissions:
   contents: write
 
@@ -123,10 +121,7 @@ jobs:
             glslc \
             spirv-headers
 
-      # The full LunarG SDK installer (not a component-wise action) because
-      # ggml's Vulkan backend needs the glslc shader compiler at build time,
-      # which component installs don't provide. Same approach as llama.cpp's
-      # own release CI.
+      # Full LunarG SDK: ggml needs glslc, which component installs lack.
       - name: Install Vulkan SDK (Windows)
         if: matrix.os == 'windows-latest'
         env:
@@ -138,12 +133,8 @@ jobs:
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
 
-      # ggml's vulkan-shaders-gen nested CMake build exceeds MSBuild
-      # FileTracker's .tlog path limit (FTK1011) under the runner workspace.
-      # Ninja has no FileTracker, sidestepping the limit entirely -- same
-      # generator llama.cpp's release CI uses on Windows. Ninja needs cl.exe
-      # on PATH, hence the MSVC dev environment step. Long paths are enabled
-      # as belt-and-braces for the remaining deep ggml object paths.
+      # Ninja + short target dir keep ggml's nested CMake paths under
+      # MSVC's ~250-char limit; Ninja needs cl.exe on PATH (MSVC dev env).
       - name: Set up MSVC dev environment (Windows)
         if: matrix.os == 'windows-latest'
         uses: ilammy/msvc-dev-cmd@v1
@@ -156,12 +147,10 @@ jobs:
           reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f
           git config --system core.longpaths true
           Add-Content $env:GITHUB_ENV "CMAKE_GENERATOR=Ninja"
+          Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=D:\ct"
 
-      # ggml-metal guards Metal residency sets with @available(macOS 15, *).
-      # Below a 15.0 deployment target clang lowers that to a runtime
-      # ___isPlatformVersionAtLeast call provided by compiler-rt builtins,
-      # which clang links implicitly but rustc (the final linker driver here)
-      # does not. Feed the archive to the link explicitly.
+      # ggml-metal's @available checks need ___isPlatformVersionAtLeast from
+      # compiler-rt, which clang links implicitly but rustc does not.
       - name: Link clang compiler-rt builtins (macOS)
         if: matrix.os == 'macos-latest'
         run: echo "RUSTFLAGS=-C link-arg=$(clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a" >> "$GITHUB_ENV"
