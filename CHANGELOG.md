@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-07-20
+
 ### Added
 
 - Push-to-talk transcription: hold the configured global hotkey to record, release to transcribe and deliver.
@@ -27,4 +29,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wayland is not supported (global hotkeys and synthetic input lack stable APIs).
 - Binaries are not code-signed: macOS Gatekeeper and Windows SmartScreen will warn on first run. See install instructions for the per-platform workaround.
 
-[Unreleased]: https://github.com/v3rbalgit/ptt-transcriber/commits/main
+[Unreleased]: https://github.com/v3rbalgit/ptt-transcriber/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/v3rbalgit/ptt-transcriber/releases/tag/v0.1.0
