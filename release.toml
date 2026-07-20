@@ -23,10 +23,10 @@ publish = false
 # Only release from main. cargo-release refuses to run elsewhere.
 allow-branch = ["main"]
 
-# Don't require signed commits/tags by default. Override locally if you have
-# GPG set up (`sign-commit = true`, `sign-tag = true`).
-sign-commit = false
-sign-tag = false
+# Sign the release commit and tag with the maintainer's GPG key. Signing is
+# smartcard-backed: expect a physical touch prompt during `cargo release`.
+sign-commit = true
+sign-tag = true
 
 # Cargo builds and tests run before the bump lands -- catches issues before
 # the tag is pushed.
