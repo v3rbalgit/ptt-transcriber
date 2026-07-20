@@ -113,15 +113,24 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             libasound2-dev \
-            libvulkan-dev
+            libvulkan-dev \
+            glslc \
+            spirv-headers
 
+      # The full LunarG SDK installer (not a component-wise action) because
+      # ggml's Vulkan backend needs the glslc shader compiler at build time,
+      # which component installs don't provide. Same approach as llama.cpp's
+      # own release CI.
       - name: Install Vulkan SDK (Windows)
         if: matrix.os == 'windows-latest'
-        uses: humbletim/setup-vulkan-sdk@v1.2.1
-        with:
-          vulkan-query-version: 1.3.290.0
-          vulkan-components: Vulkan-Headers, Vulkan-Loader
-          vulkan-use-cache: true
+        env:
+          VULKAN_VERSION: 1.4.313.2
+        shell: pwsh
+        run: |
+          curl.exe -o $env:RUNNER_TEMP/VulkanSDK-Installer.exe -L "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkansdk-windows-X64-${env:VULKAN_VERSION}.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
 
       - uses: dtolnay/rust-toolchain@stable
 
