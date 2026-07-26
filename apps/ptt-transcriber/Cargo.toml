@@ -21,6 +21,7 @@ ptt-audio = { path = "../../crates/ptt-audio" }
 ptt-config = { path = "../../crates/ptt-config" }
 ptt-core = { path = "../../crates/ptt-core" }
 ptt-output = { path = "../../crates/ptt-output" }
+ptt-translation = { path = "../../crates/ptt-translation" }
 ptt-transcription = { path = "../../crates/ptt-transcription" }
 serde.workspace = true
 tauri.workspace = true

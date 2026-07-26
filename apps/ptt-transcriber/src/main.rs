@@ -42,6 +42,7 @@ use ptt_transcription::{
     BackendCapabilityReport, EffectiveExecution, ModelReadiness, ModelSelectionReport, TranscriptionError,
     WhisperModelManager, WhisperTranscriber, resolve_transcription_config,
 };
+use ptt_translation::{M2m100Translator, TranslationError, TranslationModelManager, TranslationModelReadiness};
 
 use crate::control::DaemonControl;
 use tauri::{
@@ -74,6 +75,8 @@ enum StartupError {
     Output(#[from] OutputError),
     #[error(transparent)]
     Transcription(#[from] TranscriptionError),
+    #[error(transparent)]
+    Translation(#[from] TranslationError),
     #[error("failed to create startup runtime: {0}")]
     RuntimeInit(std::io::Error),
     #[error(transparent)]
@@ -301,7 +304,45 @@ fn run_daemon(
 async fn build_platform_runtime(config: &AppConfig) -> Result<runtime::PlatformRuntime, StartupError> {
     let transcriber = ensure_model_ready(&config.transcription).await?;
     let output = output::build_platform_output(&config.output);
-    Ok(runtime::AppRuntime::new(transcriber, output))
+    if config.transcription.translation.enabled {
+        let translator = ensure_translation_model_ready(&config.transcription.translation).await?;
+        Ok(runtime::AppRuntime::with_translation(
+            transcriber,
+            Box::new(translator),
+            config.transcription.translation.target_language.clone(),
+            output,
+        ))
+    } else {
+        Ok(runtime::AppRuntime::new(transcriber, output))
+    }
+}
+
+async fn ensure_translation_model_ready(
+    config: &ptt_config::TranslationConfig,
+) -> Result<M2m100Translator, StartupError> {
+    let manager = TranslationModelManager::new(config);
+    let model_directory = match manager.probe() {
+        TranslationModelReadiness::Ready { path } => path,
+        TranslationModelReadiness::Missing { path } | TranslationModelReadiness::Corrupted { path, .. } => {
+            tracing::info!(
+                path = %path.display(),
+                repository = TranslationModelManager::model_repository(),
+                revision = TranslationModelManager::model_revision(),
+                "translation model not ready; downloading verified artifacts"
+            );
+            manager.ensure_downloaded().await?
+        }
+    };
+
+    let translator = M2m100Translator::new(&model_directory)?;
+    tracing::info!(
+        path = %model_directory.display(),
+        target_language = %config.target_language,
+        backend = "ctranslate2-m2m100-418m-int8",
+        execution = "cpu",
+        "translation model ready"
+    );
+    Ok(translator)
 }
 
 async fn ensure_model_ready(config: &ptt_config::TranscriptionConfig) -> Result<WhisperTranscriber, StartupError> {

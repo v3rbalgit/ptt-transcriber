@@ -9,6 +9,12 @@ pub const DEFAULT_MODEL: &str = "ggml-base.en-q5_1.bin";
 pub const DEFAULT_MODEL_SHA1: &str = "d26d7ce5a1b6e57bea5d0431b9c20ae49423c94a";
 pub const DEFAULT_MODEL_MAX_BYTES: u64 = 96 * 1024 * 1024;
 
+// Multilingual base model (~57 MiB on disk). This is the low-memory fallback
+// for language auto-detection and non-English transcription.
+pub const BASE_MODEL: &str = "ggml-base-q5_1.bin";
+pub const BASE_MODEL_SHA1: &str = "a3733eda680ef76256db5fc5dd9de8629e62c5e7";
+pub const BASE_MODEL_MAX_BYTES: u64 = 96 * 1024 * 1024;
+
 // Small models (~181 MiB on disk, ~500 MB RAM).
 // Use the .en variant for English-only workloads (same size, higher accuracy).
 pub const SMALL_MODEL: &str = "ggml-small-q5_1.bin";
@@ -36,6 +42,22 @@ pub const LARGE_TURBO_MODEL_MAX_BYTES: u64 = 600 * 1024 * 1024;
 
 pub fn default_language() -> String {
     "en".to_owned()
+}
+
+pub fn default_translation_target_language() -> String {
+    "en".to_owned()
+}
+
+/// Languages exposed by the local M2M100 translation UI.
+pub const SUPPORTED_TRANSLATION_LANGUAGES: &[&str] = &["en", "cs", "sk", "de", "es", "fr", "it", "pt"];
+
+/// Returns whether a language is available in the settings-backed local
+/// translation contract.
+pub fn is_supported_translation_language(language: &str) -> bool {
+    let normalized = language.trim();
+    SUPPORTED_TRANSLATION_LANGUAGES
+        .iter()
+        .any(|candidate| normalized.eq_ignore_ascii_case(candidate))
 }
 
 pub const DEFAULT_MODEL_AUTO_SELECT: bool = true;
@@ -93,6 +115,7 @@ pub fn default_log_directory() -> PathBuf {
 pub fn supported_model_sha1(model: &str) -> Option<&'static str> {
     match model {
         DEFAULT_MODEL => Some(DEFAULT_MODEL_SHA1),
+        BASE_MODEL => Some(BASE_MODEL_SHA1),
         SMALL_MODEL => Some(SMALL_MODEL_SHA1),
         SMALL_EN_MODEL => Some(SMALL_EN_MODEL_SHA1),
         MEDIUM_MODEL => Some(MEDIUM_MODEL_SHA1),
@@ -105,6 +128,7 @@ pub fn supported_model_sha1(model: &str) -> Option<&'static str> {
 pub fn supported_model_max_bytes(model: &str) -> Option<u64> {
     match model {
         DEFAULT_MODEL => Some(DEFAULT_MODEL_MAX_BYTES),
+        BASE_MODEL => Some(BASE_MODEL_MAX_BYTES),
         SMALL_MODEL => Some(SMALL_MODEL_MAX_BYTES),
         SMALL_EN_MODEL => Some(SMALL_EN_MODEL_MAX_BYTES),
         MEDIUM_MODEL => Some(MEDIUM_MODEL_MAX_BYTES),
@@ -175,6 +199,11 @@ pub fn default_model_directory() -> PathBuf {
     }
 }
 
+/// Platform-specific cache directory for the local text-translation model.
+pub fn default_translation_model_directory() -> PathBuf {
+    default_model_directory().join("m2m100-418m-ct2-int8")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +216,10 @@ mod tests {
         assert!(
             supported_model_sha1(DEFAULT_MODEL).is_some(),
             "DEFAULT_MODEL missing from sha1 registry"
+        );
+        assert!(
+            supported_model_sha1(BASE_MODEL).is_some(),
+            "BASE_MODEL missing from sha1 registry"
         );
         assert!(
             supported_model_sha1(SMALL_MODEL).is_some(),
@@ -215,6 +248,10 @@ mod tests {
         assert!(
             supported_model_max_bytes(DEFAULT_MODEL).is_some(),
             "DEFAULT_MODEL missing from max_bytes registry"
+        );
+        assert!(
+            supported_model_max_bytes(BASE_MODEL).is_some(),
+            "BASE_MODEL missing from max_bytes registry"
         );
         assert!(
             supported_model_max_bytes(SMALL_MODEL).is_some(),
@@ -251,12 +288,27 @@ mod tests {
         assert!(supported_model_max_bytes("").is_none());
     }
 
+    #[test]
+    fn supported_translation_languages_cover_settings_choices() {
+        for language in ["en", "cs", "sk", "de", "es", "fr", "it", "pt"] {
+            assert!(is_supported_translation_language(language));
+        }
+
+        assert!(is_supported_translation_language("EN"));
+        assert!(!is_supported_translation_language("auto"));
+        assert!(!is_supported_translation_language("xx"));
+    }
+
     // Pin the exact upstream hashes so any accidental constant change is caught.
     #[test]
     fn sha1_constants_match_upstream_values() {
         assert_eq!(
             supported_model_sha1(DEFAULT_MODEL),
             Some("d26d7ce5a1b6e57bea5d0431b9c20ae49423c94a")
+        );
+        assert_eq!(
+            supported_model_sha1(BASE_MODEL),
+            Some("a3733eda680ef76256db5fc5dd9de8629e62c5e7")
         );
         assert_eq!(
             supported_model_sha1(SMALL_MODEL),
@@ -284,11 +336,13 @@ mod tests {
     #[test]
     fn max_bytes_are_ordered_by_model_tier() {
         let default_max = supported_model_max_bytes(DEFAULT_MODEL).unwrap();
+        let base_max = supported_model_max_bytes(BASE_MODEL).unwrap();
         let small_max = supported_model_max_bytes(SMALL_MODEL).unwrap();
         let medium_max = supported_model_max_bytes(MEDIUM_MODEL).unwrap();
         let large_max = supported_model_max_bytes(LARGE_TURBO_MODEL).unwrap();
 
-        assert!(default_max < small_max, "base cap should be smaller than small cap");
+        assert_eq!(default_max, base_max, "base variants should share the same cap");
+        assert!(base_max < small_max, "base cap should be smaller than small cap");
         assert!(small_max <= medium_max, "small cap should be <= medium cap");
         assert!(medium_max <= large_max, "medium cap should be <= large cap");
     }

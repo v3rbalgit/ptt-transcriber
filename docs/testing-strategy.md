@@ -22,11 +22,12 @@ These tests run fast and form the default safety net during development.
 
 ### 2. Contract tests with fakes
 
-Fake implementations for recording, transcription, and output boundaries so the orchestrator can be exercised without real devices or external services.
+Fake implementations for recording, transcription, translation, and output boundaries so the orchestrator can be exercised without real devices or external services.
 
 Primary candidates:
 - recording returns audio payloads with known shapes
 - transcription backend returns success, blank, and error variants
+- translation receives the exact transcript and returns success or a typed error
 - output adapter succeeds, fails, or falls back
 
 These tests verify the seams between the core flow and the outer adapters.
@@ -61,6 +62,7 @@ Platforms with full daemon wiring but no smoke-test validation yet:
 | State machine | Yes | No | Yes | No |
 | Recording session | Limited | Yes | Yes | Yes |
 | Transcription adapter | Yes | Yes | Yes | Yes |
+| Translation adapter | Yes | Yes | Yes | Yes |
 | Output adapter | Limited | Yes | Yes | Yes |
 | Orchestrator | Yes | Yes | Yes | Yes |
 | Hotkey adapter | Yes | Yes | Yes | Yes |
@@ -71,15 +73,16 @@ Platforms with full daemon wiring but no smoke-test validation yet:
 
 ## Current test coverage
 
-The workspace has tests across all five library crates and the app layer:
+The workspace has tests across all six library crates and the app layer:
 
 - **ptt-config**: config parsing, defaults, validation, TOML loading
 - **ptt-core**: state machine transitions, duplicate press suppression, failure transitions
 - **ptt-audio**: recording session lifecycle, normalization contract, format validation
 - **ptt-transcription**: trait behavior, error mapping, model readiness, GPU capability reporting
+- **ptt-translation**: language tokens, model readiness/integrity, partial-download cleanup, typed failures
 - **ptt-output**: OutputSink trait, delivery request/outcome, error surfaces
 - **app orchestrator**: press/release flow with fakes, recording failure, transcription failure, delivery failure, stop failure
-- **app runtime**: transcribe-and-deliver, transcription failure propagation, direct delivery
+- **app runtime**: transcribe/translate/deliver order, exact transcript handoff, failure propagation, direct delivery
 - **app output**: config-to-request mapping, sink forwarding, failure propagation
 
 ## Acceptance checks by component
@@ -99,6 +102,7 @@ The workspace has tests across all five library crates and the app layer:
 ### Transcription
 
 - a valid audio buffer yields a transcript or a typed backend error
+- selected or auto-detected source language is attached to the transcript
 - blank output is treated explicitly rather than silently accepted
 - model download failure surfaces as a typed error, not a panic
 - model cache hit skips download; cache miss triggers download
@@ -106,6 +110,17 @@ The workspace has tests across all five library crates and the app layer:
 - CPU-only build (no GPU feature flags) passes all transcription tests
 - forced CPU mode via config disables GPU even when available
 - low-confidence or empty transcript is returned as a distinct result, not swallowed
+
+### Translation
+
+- translation is a separate stage after source-language transcription
+- the translator receives exactly the text returned by the transcriber
+- invalid or unsupported source/target languages fail with typed errors
+- same-language source and target preserve the exact transcript
+- each cached artifact must match its pinned byte count and SHA-256
+- interrupted `.part` files are removed before a retry
+- translation failure stops before output delivery
+- a real Slovak-to-English model smoke test produces coherent English locally
 
 ### Output delivery
 
@@ -139,6 +154,10 @@ A `FakeTranscriber` implementing the `Transcriber` trait covers:
 - tracks call count for orchestrator verification
 
 This fake lives in the test module and never touches `whisper-rs` or real model files.
+
+### Fake translator for contract tests
+
+A `Translator` fake records the input transcript and returns deterministic target text. The runtime assertion compares the captured input to the transcriber's exact output, which protects the architectural reason for this backend: translated output must be derived from the visible source transcript rather than a second speech decode.
 
 ### Model and config failure modes
 
@@ -175,6 +194,7 @@ Current validated matrix:
 - `cargo test -p ptt-transcription --features gpu-cuda` with `CMAKE_CUDA_ARCHITECTURES=86-real`
 - `cargo test -p ptt-transcription --features gpu-vulkan` with `GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT=OFF`
 - `cargo test -p ptt-transcription --features gpu-metal` on macOS (validated on Apple Silicon M4)
+- `cargo run -p ptt-translation --example translate -- sk en "<text>"` on macOS with the pinned M2M100 int8 bundle
 
 ## Linux X11 output delivery testing
 
@@ -192,7 +212,7 @@ Each supported platform should eventually verify:
 3. recording begins on press
 4. recording ends on release
 5. transcript is produced for a short spoken sample
-6. transcript is delivered into a target app
+6. transcript or enabled translation is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
 Linux X11 and macOS can run all seven steps. Both have a working minimal Tauri shell included in smoke checks. Windows has full daemon wiring but has not been smoke-tested on real hardware.
@@ -270,7 +290,7 @@ When Windows reaches the smoke-test phase, it verifies the same seven steps:
 3. recording begins on press
 4. recording ends on release
 5. transcript is produced for a short spoken sample
-6. transcript is delivered into a target app
+6. transcript or enabled translation is delivered into a target app
 7. delivery fallback works when direct insertion fails
 
 Plus platform-specific checks:

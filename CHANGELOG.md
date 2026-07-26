@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Transcript-first on-device translation: Whisper produces source text, then M2M100 418M int8 translates that exact transcript through CTranslate2.
+- Translation targets for English, Czech, Slovak, German, Spanish, French, Italian, and Portuguese, with configured or automatically detected source language.
+- Verified first-run translation model management using an immutable revision, exact byte counts, and SHA-256 checksums.
+- Source-language metadata on transcripts and typed translation/model lifecycle failures.
+
 ## [0.1.0] - 2026-07-20
 
 ### Added

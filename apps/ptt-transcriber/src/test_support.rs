@@ -47,7 +47,7 @@ impl Transcriber for FakeTranscriber {
         let mut calls = self.calls.lock().expect("fake transcriber mutex should not be poisoned");
         *calls += 1;
         match self.behavior {
-            FakeTranscriberBehavior::Success => Transcript::new("fake transcript"),
+            FakeTranscriberBehavior::Success => Transcript::with_language("fake transcript", "sk"),
             FakeTranscriberBehavior::Failure => Err(TranscriptionError::BackendFailure {
                 message: "transcriber failed".to_owned(),
             }),

@@ -96,6 +96,18 @@ pub enum ConfigValidationError {
     /// The transcription language string is empty.
     #[error("transcription language must not be empty")]
     EmptyTranscriptionLanguage,
+    /// The translation target language string is empty.
+    #[error("translation target language must not be empty")]
+    EmptyTranslationTargetLanguage,
+    /// The target language is not exposed by the local M2M100 backend.
+    #[error("unsupported translation target language: {0}")]
+    UnsupportedTranslationTargetLanguage(String),
+    /// The configured fixed source language is not exposed by the translator.
+    #[error("unsupported translation source language: {0}")]
+    UnsupportedTranslationSourceLanguage(String),
+    /// The local translation model directory is empty.
+    #[error("translation model directory must not be empty")]
+    EmptyTranslationModelDirectory,
     /// The model string contains path separators instead of a bare filename.
     #[error("transcription model must be a filename without path components")]
     ModelMustBeFilename,

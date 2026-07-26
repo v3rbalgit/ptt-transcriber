@@ -21,6 +21,8 @@ use sysinfo::System;
 pub enum ModelPreset {
     /// Quantised `base.en` -- safe fallback for low-memory or CPU-only machines.
     BaseEn,
+    /// Quantised `base` multilingual -- low-memory language-detection fallback.
+    Base,
     /// Quantised `small` multilingual model.
     Small,
     /// Quantised `small.en` English-only model.
@@ -38,6 +40,7 @@ impl ModelPreset {
     pub const fn model_filename(self) -> &'static str {
         match self {
             Self::BaseEn => "ggml-base.en-q5_1.bin",
+            Self::Base => "ggml-base-q5_1.bin",
             Self::Small => "ggml-small-q5_1.bin",
             Self::SmallEn => "ggml-small.en-q5_1.bin",
             Self::Medium => "ggml-medium-q5_0.bin",
@@ -50,6 +53,7 @@ impl ModelPreset {
     pub const fn label(self) -> &'static str {
         match self {
             Self::BaseEn => "base-en-fallback",
+            Self::Base => "base-multilingual-fallback",
             Self::Small => "small-multilingual",
             Self::SmallEn => "small-english",
             Self::Medium => "medium-multilingual",
@@ -107,8 +111,8 @@ pub fn resolve_transcription_config(config: &TranscriptionConfig) -> (Transcript
 
 /// Selects the best [`ModelPreset`] for the given hardware profile.
 ///
-/// Priority: GPU + 16 GB+ -> LargeTurbo; GPU + 8 GB+ -> Medium; CPU + 4 GB+ -> Small;
-/// otherwise -> BaseEn (safe fallback for low-memory or CPU-only machines).
+/// GPU + 16 GB+ -> LargeTurbo; GPU + 8 GB+ -> Medium; CPU + 4 GB+ -> Small;
+/// otherwise -> the matching Base variant.
 pub fn select_model_preset(ram_gb: u64, has_gpu: bool, language: &str) -> ModelPreset {
     let english_only = is_explicit_english(language);
 
@@ -118,7 +122,8 @@ pub fn select_model_preset(ram_gb: u64, has_gpu: bool, language: &str) -> ModelP
         (r, true, false) if r >= 8 => ModelPreset::Medium,
         (r, _, true) if r >= 4 => ModelPreset::SmallEn,
         (r, _, false) if r >= 4 => ModelPreset::Small,
-        _ => ModelPreset::BaseEn,
+        (_, _, true) => ModelPreset::BaseEn,
+        _ => ModelPreset::Base,
     }
 }
 
@@ -197,6 +202,7 @@ mod tests {
         assert_eq!(select_model_preset(4, false, "en"), ModelPreset::SmallEn);
         assert_eq!(select_model_preset(4, false, "de"), ModelPreset::Small);
         assert_eq!(select_model_preset(2, false, "en"), ModelPreset::BaseEn);
+        assert_eq!(select_model_preset(2, false, "de"), ModelPreset::Base);
     }
 
     #[test]
@@ -207,6 +213,7 @@ mod tests {
             model_auto_select: false,
             model_directory: std::env::temp_dir(),
             gpu: GpuConfig::default(),
+            translation: ptt_config::TranslationConfig::default(),
         };
 
         let (resolved, report) = resolve_transcription_config(&config);
@@ -224,6 +231,7 @@ mod tests {
             model_auto_select: true,
             model_directory: std::env::temp_dir(),
             gpu: GpuConfig::default(),
+            translation: ptt_config::TranslationConfig::default(),
         };
 
         let (_resolved, report) = resolve_transcription_config(&config);

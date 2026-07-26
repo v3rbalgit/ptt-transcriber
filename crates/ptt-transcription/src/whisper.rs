@@ -181,6 +181,7 @@ impl WhisperTranscriber {
         });
         params.set_language(language);
         params.set_detect_language(language.is_none());
+        params.set_translate(false);
         params.set_no_context(tuning.no_context);
         params.set_no_timestamps(tuning.no_timestamps);
         params.set_single_segment(tuning.single_segment);
@@ -225,7 +226,6 @@ impl Transcriber for WhisperTranscriber {
         } else {
             self.config.language.clone()
         };
-
         let mut state = self.context.create_state().map_err(TranscriptionError::backend_failure)?;
 
         state
@@ -252,7 +252,7 @@ impl Transcriber for WhisperTranscriber {
         }
 
         self.warmed_up = true;
-        Transcript::new(transcript)
+        Transcript::with_language(transcript, selected_language)
     }
 }
 
