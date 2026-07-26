@@ -300,6 +300,7 @@ impl TranslationModelManager {
         tokio::fs::rename(&partial_path, self.artifact_path(artifact))
             .await
             .map_err(|error| TranslationError::model_download_failed(&url, error))?;
+        #[cfg(not(target_os = "windows"))]
         self.sync_model_directory(&url).await?;
         Ok(())
     }
@@ -312,11 +313,6 @@ impl TranslationModelManager {
             .sync_all()
             .await
             .map_err(|error| TranslationError::model_download_failed(url, error))
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn sync_model_directory(&self, _url: &str) -> Result<()> {
-        Ok(())
     }
 }
 
