@@ -16,6 +16,8 @@ const gpuPreferenceSelect = document.getElementById('gpu-preference');
 const modelAutoSelectSelect = document.getElementById('model-auto-select');
 const modelSelect = document.getElementById('model');
 const languageSelect = document.getElementById('language');
+const translationEnabledSelect = document.getElementById('translation-enabled');
+const translationTargetLanguageSelect = document.getElementById('translation-target-language');
 const loggingModeSelect = document.getElementById('logging-mode');
 
 let isListening = false;
@@ -57,6 +59,12 @@ function syncModelControls() {
   const autoSelectEnabled = modelAutoSelectSelect.value === 'true';
   modelSelect.disabled = autoSelectEnabled;
   modelSelect.setAttribute('aria-disabled', autoSelectEnabled ? 'true' : 'false');
+}
+
+function syncTranslationControls() {
+  const translationEnabled = translationEnabledSelect.value === 'true';
+  translationTargetLanguageSelect.disabled = !translationEnabled;
+  translationTargetLanguageSelect.setAttribute('aria-disabled', translationEnabled ? 'false' : 'true');
 }
 
 function handleHotkeyInput(e) {
@@ -130,7 +138,10 @@ function setFormValues(settings) {
   modelAutoSelectSelect.value = String(settings.model_auto_select);
   modelSelect.value = settings.model;
   languageSelect.value = settings.language;
+  translationEnabledSelect.value = String(settings.translation_enabled);
+  translationTargetLanguageSelect.value = settings.translation_target_language;
   loggingModeSelect.value = settings.logging_mode;
+  syncTranslationControls();
   syncModelControls();
 }
 
@@ -168,6 +179,8 @@ async function saveSettings(event) {
     model_auto_select: modelAutoSelectSelect.value === 'true',
     model: modelSelect.value,
     language: languageSelect.value,
+    translation_enabled: translationEnabledSelect.value === 'true',
+    translation_target_language: translationTargetLanguageSelect.value,
     logging_mode: loggingModeSelect.value
   };
 
@@ -202,6 +215,7 @@ form.addEventListener('submit', saveSettings);
 reloadButton.addEventListener('click', loadSettings);
 restartButton.addEventListener('click', restartApp);
 modelAutoSelectSelect.addEventListener('change', syncModelControls);
+translationEnabledSelect.addEventListener('change', syncTranslationControls);
 document.getElementById('close-window').addEventListener('click', async () => {
   if (!invoke) {
     return;

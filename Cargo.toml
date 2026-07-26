@@ -6,6 +6,7 @@ members = [
   "crates/ptt-config",
   "crates/ptt-core",
   "crates/ptt-output",
+  "crates/ptt-translation",
   "crates/ptt-transcription",
 ]
 
@@ -93,6 +94,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 ] }
 serde = { version = "1.0", features = ["derive"] }
 sha1 = "0.11"
+sha2 = "0.10"
 sysinfo = "0.38"
 tokio = { version = "1.48", features = [
   "fs",

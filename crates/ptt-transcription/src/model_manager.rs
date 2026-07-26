@@ -150,6 +150,7 @@ impl WhisperModelManager {
             model_auto_select: false,
             model_directory: self.model_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf(),
             gpu: ptt_config::GpuConfig { preference },
+            translation: ptt_config::TranslationConfig::default(),
         };
 
         match WhisperTranscriber::new(&self.model_path, &config) {
@@ -341,6 +342,7 @@ mod tests {
             model_auto_select: false,
             model_directory: unique_models_dir(),
             gpu: ptt_config::GpuConfig::default(),
+            translation: ptt_config::TranslationConfig::default(),
         };
 
         WhisperModelManager::new(&config)
@@ -429,6 +431,7 @@ mod tests {
             model_auto_select: false,
             model_directory: manager.model_path().parent().unwrap().to_owned(),
             gpu: ptt_config::GpuConfig::default(),
+            translation: ptt_config::TranslationConfig::default(),
         };
         let mut manager = WhisperModelManager::new(&config);
         // expected_sha1 is &'static str; leak is acceptable in test-only code.

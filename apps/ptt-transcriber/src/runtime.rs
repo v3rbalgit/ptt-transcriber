@@ -1,13 +1,14 @@
 //! Runtime bridge between transcription and delivery.
 //!
-//! `AppRuntime` composes a `Transcriber` with an `AppOutput` to turn
-//! normalized audio into a delivered transcript in a single call. It is
-//! the narrowest seam the orchestrator uses -- start/stop recording is
-//! handled separately through `RecordingPort`.
+//! `AppRuntime` composes a `Transcriber`, an optional transcript-first
+//! `Translator`, and an `AppOutput` to turn normalized audio into delivered
+//! text in a single call. It is the narrowest seam the orchestrator uses --
+//! start/stop recording is handled separately through `RecordingPort`.
 
 use ptt_audio::NormalizedAudio;
 use ptt_output::{DeliveryMethod, DeliveryMode, OutputError, OutputSink};
 use ptt_transcription::{Transcriber, Transcript, TranscriptionError, WhisperTranscriber};
+use ptt_translation::{TranslationError, Translator};
 use thiserror::Error;
 
 use crate::output::AppOutput;
@@ -19,7 +20,14 @@ pub enum RuntimeError {
     #[error(transparent)]
     Transcription(#[from] TranscriptionError),
     #[error(transparent)]
+    Translation(#[from] TranslationError),
+    #[error(transparent)]
     Delivery(#[from] OutputError),
+}
+
+struct TranslationStage {
+    translator: Box<dyn Translator>,
+    target_language: String,
 }
 
 /// Composes a transcriber and output sink into a single transcribe-and-deliver
@@ -32,6 +40,7 @@ pub enum RuntimeError {
 /// next transcribe call without restarting the process.
 pub struct AppRuntime<T, S> {
     transcriber: T,
+    translation: Option<TranslationStage>,
     output: AppOutput<S>,
 }
 
@@ -44,7 +53,30 @@ where
     /// runtime is the single owner that the orchestrator threads through the
     /// hotkey state machine.
     pub const fn new(transcriber: T, output: AppOutput<S>) -> Self {
-        Self { transcriber, output }
+        Self {
+            transcriber,
+            translation: None,
+            output,
+        }
+    }
+
+    /// Builds a transcript-first translation pipeline. The transcriber always
+    /// produces source-language text; the translator receives that exact
+    /// transcript before delivery.
+    pub fn with_translation(
+        transcriber: T,
+        translator: Box<dyn Translator>,
+        target_language: impl Into<String>,
+        output: AppOutput<S>,
+    ) -> Self {
+        Self {
+            transcriber,
+            translation: Some(TranslationStage {
+                translator,
+                target_language: target_language.into(),
+            }),
+            output,
+        }
     }
 
     /// Borrows the output for read-only inspection (mode logging at startup,
@@ -72,11 +104,29 @@ where
         self.output.deliver_transcript(transcript).map_err(RuntimeError::from)
     }
 
-    /// The full hot path: transcribe normalized audio, then deliver the result.
-    /// Errors short-circuit -- a transcription failure never reaches the sink.
+    /// The full hot path: transcribe normalized audio, optionally translate
+    /// the exact transcript, then deliver the result. Errors short-circuit.
     pub fn transcribe_and_deliver(&mut self, audio: &NormalizedAudio) -> Result<DeliveryMethod> {
         let transcript = self.transcriber.transcribe(audio)?;
-        self.deliver_transcript(&transcript)
+        // Temporary diagnostics for comparing the two local inference stages.
+        tracing::info!(
+            source_language = transcript.language().unwrap_or("unknown"),
+            transcript = %transcript.text(),
+            "TEMP_TRANSCRIPT"
+        );
+        let delivered = match &mut self.translation {
+            Some(stage) => {
+                let translated = stage.translator.translate(&transcript, &stage.target_language)?;
+                tracing::info!(
+                    target_language = translated.language().unwrap_or(&stage.target_language),
+                    translation = %translated.text(),
+                    "TEMP_TRANSLATION"
+                );
+                translated
+            }
+            None => transcript,
+        };
+        self.deliver_transcript(&delivered)
     }
 }
 
@@ -89,6 +139,7 @@ mod tests {
 
     use ptt_output::{DeliveryMethod, DeliveryMode};
     use ptt_transcription::{Transcript, TranscriptionError};
+    use ptt_translation::{Result as TranslationResult, Translator};
 
     use super::*;
     use crate::output::AppOutput;
@@ -144,6 +195,55 @@ mod tests {
         assert_eq!(
             *sink_state.lock().expect("fake sink mutex should not be poisoned"),
             FakeSinkState::default()
+        );
+    }
+
+    #[derive(Debug)]
+    struct RecordingTranslator {
+        received_text: Arc<Mutex<Option<String>>>,
+    }
+
+    impl Translator for RecordingTranslator {
+        fn translate(&mut self, transcript: &Transcript, target_language: &str) -> TranslationResult<Transcript> {
+            *self
+                .received_text
+                .lock()
+                .expect("translator state mutex should not be poisoned") = Some(transcript.text().to_owned());
+            Transcript::with_language(format!("translated to {target_language}"), target_language)
+                .map_err(|_| ptt_translation::TranslationError::EmptyOutput)
+        }
+    }
+
+    #[test]
+    fn runtime_translates_the_produced_transcript_before_delivery() {
+        let transcriber_calls = Arc::new(Mutex::new(0));
+        let transcriber = FakeTranscriber::success(Arc::clone(&transcriber_calls));
+        let received_text = Arc::new(Mutex::new(None));
+        let translator = RecordingTranslator {
+            received_text: Arc::clone(&received_text),
+        };
+        let sink_state = Arc::new(Mutex::new(FakeSinkState::default()));
+        let output = AppOutput::new(FakeSink::success(Arc::clone(&sink_state)), DeliveryMode::ClipboardOnly);
+        let mut runtime = AppRuntime::with_translation(transcriber, Box::new(translator), "en", output);
+
+        runtime
+            .transcribe_and_deliver(&normalized_audio_fixture())
+            .expect("translated runtime flow should succeed");
+
+        assert_eq!(
+            received_text
+                .lock()
+                .expect("translator state mutex should not be poisoned")
+                .as_deref(),
+            Some("fake transcript")
+        );
+        assert_eq!(
+            sink_state
+                .lock()
+                .expect("fake sink mutex should not be poisoned")
+                .last_text
+                .as_deref(),
+            Some("translated to en")
         );
     }
 

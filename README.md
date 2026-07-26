@@ -5,15 +5,16 @@
 [![License](https://img.shields.io/github/license/v3rbalgit/ptt-transcriber)](LICENSE)
 ![Platforms: Linux · macOS · Windows](https://img.shields.io/badge/platforms-Linux%20X11%20%C2%B7%20macOS%20%C2%B7%20Windows-blue)
 
-A cross-platform push-to-talk transcription app. Hold a shortcut, speak, release -- your words appear wherever you're typing.
+A cross-platform push-to-talk transcription app. Hold a shortcut, speak, release -- your transcript or on-device translation appears wherever you're typing.
 
-Transcription runs locally via [whisper.cpp](https://github.com/ggerganov/whisper.cpp), with GPU acceleration on supported hardware. No cloud services, no API keys, no data leaves your machine.
+Transcription runs locally via [whisper.cpp](https://github.com/ggerganov/whisper.cpp), with GPU acceleration on supported hardware. Optional text translation runs locally through [CTranslate2](https://github.com/OpenNMT/CTranslate2) and the MIT-licensed [M2M100 418M](https://huggingface.co/facebook/m2m100_418M) model. No cloud services, no API keys, no dictated text leaves your machine.
 
 <!-- TODO: add a short GIF or screenshot of the settings/tray once the first release is cut. -->
 
 ## What this is
 
 - A local-first push-to-talk transcription utility: hold the shortcut, speak, release, get text.
+- Optional transcript-first translation between the supported languages, with fixed or auto-detected source language.
 - A tray app that stays out of your way until you need it.
 - Cross-platform across Linux X11, macOS, and Windows.
 
@@ -51,14 +52,14 @@ Because the installer is not yet code-signed, SmartScreen will show a warning on
 
 ### First launch
 
-On first launch, ptt-transcriber downloads the Whisper model it selected for your hardware (96 MB - 547 MB depending on available RAM and GPU). Subsequent launches start instantly.
+On first launch, ptt-transcriber downloads the Whisper model selected for your hardware (57 MB - 547 MB depending on available RAM, GPU, and source language). When translation is enabled, it also downloads one multilingual int8 translation model (about 496 MB). Subsequent launches use the verified local cache.
 
 ## Usage
 
 1. The app lives in the system tray after launch.
 2. Press and hold the configured hotkey (default: `Ctrl+Shift+Space`) in any app.
 3. Speak.
-4. Release the hotkey. The transcript is typed into the focused app, or copied to the clipboard if injection isn't available.
+4. Release the hotkey. The transcript (or configured translation, when enabled) is typed into the focused app, or copied to the clipboard if injection isn't available.
 
 The tray menu provides status, settings, help/about, config folder access, and a quit action.
 
@@ -81,12 +82,16 @@ If the file doesn't exist, the app creates it with defaults on first run.
 shortcut = "Ctrl+Shift+Space"
 
 [transcription]
-language = "en"
+language = "auto"                 # source language code, or "auto"
 model_auto_select = true
 # model = "ggml-base.en-q5_1.bin"   # only used when model_auto_select = false
 
 [transcription.gpu]
 preference = "auto"          # "auto" or "cpu_only"
+
+[transcription.translation]
+enabled = true
+target_language = "en"       # en, cs, sk, de, es, fr, it, or pt
 
 [output]
 mode = "inject"              # "inject" or "clipboard_only"
@@ -104,7 +109,11 @@ The global push-to-talk shortcut. Default: `Ctrl+Shift+Space`. Supports modifier
 
 #### Transcription
 
-**Language** -- ISO 639-1 code (`en`, `de`, `cs`, `sk`, `es`, `fr`, `it`, `pt`) or `auto` for auto-detection. English-only models are selected when the language is explicitly set to English; multilingual models are used otherwise.
+**Source language** -- ISO 639-1 code (`en`, `de`, `cs`, `sk`, `es`, `fr`, `it`, `pt`) or `auto` for auto-detection. English-only Whisper models are selected when the language is explicitly set to English; multilingual models are used otherwise.
+
+**Translation** -- When enabled, Whisper still transcribes in the source language. The app then passes that exact transcript and its detected language to a separate M2M100 text translator before delivery. Targets are `en`, `cs`, `sk`, `de`, `es`, `fr`, `it`, and `pt`. This remains fully local and requires no API key. Translation does not restrict the Whisper model, so auto-selection can still use Large v3 Turbo for the best source transcript on capable hardware.
+
+The translation bundle is an int8 CTranslate2 conversion of Meta's MIT-licensed M2M100 418M checkpoint. Downloads use an immutable model revision and verify the exact size and SHA-256 of all four artifacts before loading. The configured cache path is `transcription.translation.model_directory`; it defaults to an `m2m100-418m-ct2-int8` subdirectory inside the app's model directory.
 
 **Model auto-select** -- When enabled (default), the app picks a Whisper model based on available RAM and GPU:
 
@@ -115,7 +124,8 @@ The global push-to-talk shortcut. Default: `Ctrl+Shift+Space`. Supports modifier
 | 8+ GB RAM, GPU, multilingual | Medium | ~514 MB |
 | 4+ GB RAM, English | Small English | ~181 MB |
 | 4+ GB RAM, multilingual | Small | ~181 MB |
-| Fallback | Base English | ~96 MB |
+| Low-memory English fallback | Base English | ~57 MB |
+| Low-memory multilingual fallback | Base multilingual | ~57 MB |
 
 When auto-select is off, you choose a model preset manually.
 
@@ -154,10 +164,10 @@ CUDA is available as a Cargo feature but not shipped in release artifacts -- NVI
 Prerequisites:
 
 - [Rust 1.94+](https://rustup.rs/) (pinned in `rust-toolchain.toml`; required by the 2024 edition)
-- [CMake](https://cmake.org/) (required by whisper.cpp)
+- [CMake](https://cmake.org/) (required by whisper.cpp, CTranslate2, and SentencePiece)
 - **Linux:** X11 development headers, GTK3, WebKitGTK 4.1, ALSA dev headers. For Vulkan: `libvulkan-dev`.
 - **macOS:** Xcode command-line tools (`xcode-select --install`)
-- **Windows:** MSVC build tools. For Vulkan: [Vulkan SDK from LunarG](https://vulkan.lunarg.com/sdk/home).
+- **Windows:** MSVC build tools. The repository configures the static MSVC runtime required by CTranslate2. For Vulkan: [Vulkan SDK from LunarG](https://vulkan.lunarg.com/sdk/home).
 
 Run from source:
 
@@ -179,6 +189,7 @@ crates/ptt-config       Config schema, TOML loading/saving, validation, defaults
 crates/ptt-core         Push-to-talk state machine
 crates/ptt-audio        Recording session boundary, audio normalization, CPAL recorder
 crates/ptt-transcription  Whisper backend, model download/caching, GPU capability reporting
+crates/ptt-translation  M2M100/CTranslate2 backend and verified model bundle management
 crates/ptt-output       Text injection (enigo) and clipboard (arboard) adapters
 ```
 
@@ -195,6 +206,9 @@ just quality
 
 # Run tests
 just test
+
+# Smoke-test local text translation (downloads the model on first use)
+cargo run -p ptt-translation --example translate -- sk en "Ahoj, ako sa máš?"
 
 # GPU validation on Linux
 just quality-gpu-linux

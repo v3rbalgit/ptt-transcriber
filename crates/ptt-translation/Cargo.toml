@@ -1,0 +1,23 @@
+[package]
+name = "ptt-translation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ct2rs = { version = "0.9.22", default-features = false, features = ["ruy"] }
+futures-util.workspace = true
+ptt-config = { path = "../ptt-config" }
+ptt-transcription = { path = "../ptt-transcription" }
+reqwest.workspace = true
+sentencepiece = "0.13"
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ct2rs = { version = "0.9.22", default-features = false, features = ["accelerate", "ruy"] }
+
+[lints]
+workspace = true

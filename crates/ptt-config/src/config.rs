@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::defaults::{
     default_language, default_model, default_model_auto_select, default_model_directory, default_shortcut,
+    default_translation_model_directory, default_translation_target_language, is_supported_translation_language,
     supported_model_max_bytes, supported_model_sha1,
 };
 use crate::error::ConfigValidationError;
@@ -42,6 +43,29 @@ impl AppConfig {
 
         if self.transcription.language.trim().is_empty() {
             return Err(ConfigValidationError::EmptyTranscriptionLanguage);
+        }
+
+        if self.transcription.translation.target_language.trim().is_empty() {
+            return Err(ConfigValidationError::EmptyTranslationTargetLanguage);
+        }
+
+        if !is_supported_translation_language(&self.transcription.translation.target_language) {
+            return Err(ConfigValidationError::UnsupportedTranslationTargetLanguage(
+                self.transcription.translation.target_language.clone(),
+            ));
+        }
+
+        if self.transcription.translation.enabled
+            && !self.transcription.language.eq_ignore_ascii_case("auto")
+            && !is_supported_translation_language(&self.transcription.language)
+        {
+            return Err(ConfigValidationError::UnsupportedTranslationSourceLanguage(
+                self.transcription.language.clone(),
+            ));
+        }
+
+        if self.transcription.translation.model_directory.as_os_str().is_empty() {
+            return Err(ConfigValidationError::EmptyTranslationModelDirectory);
         }
 
         let model_path = Path::new(&self.transcription.model);
@@ -109,6 +133,40 @@ pub struct GpuConfig {
     pub preference: AccelerationPreference,
 }
 
+/// Optional local transcript-translation behavior.
+///
+/// Whisper always produces source-language text. When enabled, the app passes
+/// that exact transcript to a separate local M2M100 text-translation model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TranslationConfig {
+    /// Translate the recognized speech before delivery.
+    pub enabled: bool,
+    /// Output language code for the local text translator.
+    #[serde(default = "default_translation_target_language")]
+    pub target_language: String,
+    /// Directory containing the verified CTranslate2 model artifacts.
+    #[serde(default = "default_translation_model_directory")]
+    pub model_directory: PathBuf,
+}
+
+impl Default for TranslationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target_language: default_translation_target_language(),
+            model_directory: default_translation_model_directory(),
+        }
+    }
+}
+
+impl TranslationConfig {
+    /// Exposes the configured translation model directory.
+    pub fn model_directory(&self) -> &Path {
+        &self.model_directory
+    }
+}
+
 /// Transcription settings that are independent of the concrete adapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,6 +187,8 @@ pub struct TranscriptionConfig {
     pub model_directory: PathBuf,
     /// Accelerator preference for the local backend.
     pub gpu: GpuConfig,
+    /// Optional transcript-first local translation stage.
+    pub translation: TranslationConfig,
 }
 
 impl Default for TranscriptionConfig {
@@ -139,6 +199,7 @@ impl Default for TranscriptionConfig {
             model_auto_select: default_model_auto_select(),
             model_directory: default_model_directory(),
             gpu: GpuConfig::default(),
+            translation: TranslationConfig::default(),
         }
     }
 }
@@ -197,6 +258,9 @@ mod tests {
         assert_eq!(config.audio.selected_input_device, None);
         assert_eq!(config.transcription.model, "ggml-base.en-q5_1.bin");
         assert_eq!(config.transcription.language, "en");
+        assert!(!config.transcription.translation.enabled);
+        assert_eq!(config.transcription.translation.target_language, "en");
+        assert!(!config.transcription.translation.model_directory.as_os_str().is_empty());
         assert!(config.transcription.model_auto_select);
         assert_eq!(config.transcription.gpu.preference, AccelerationPreference::Auto);
         assert!(!config.transcription.model_directory.as_os_str().is_empty());
@@ -251,6 +315,77 @@ mod tests {
     }
 
     #[test]
+    fn validation_rejects_empty_translation_target_language() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                translation: TranslationConfig {
+                    target_language: "  ".to_owned(),
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyTranslationTargetLanguage));
+    }
+
+    #[test]
+    fn validation_rejects_unsupported_translation_target() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                translation: TranslationConfig {
+                    enabled: true,
+                    target_language: "xx".to_owned(),
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            config.validate(),
+            Err(ConfigValidationError::UnsupportedTranslationTargetLanguage("xx".to_owned()))
+        );
+    }
+
+    #[test]
+    fn validation_accepts_translation_with_an_english_only_whisper_model() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model_auto_select: false,
+                translation: TranslationConfig {
+                    enabled: true,
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_accepts_manual_multilingual_model_for_translation() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                model: crate::defaults::BASE_MODEL.to_owned(),
+                model_auto_select: false,
+                translation: TranslationConfig {
+                    enabled: true,
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
     fn validation_rejects_empty_model_directory() {
         let config = AppConfig {
             transcription: TranscriptionConfig {
@@ -261,6 +396,42 @@ mod tests {
         };
 
         assert_eq!(config.validate(), Err(ConfigValidationError::EmptyModelDirectory));
+    }
+
+    #[test]
+    fn validation_rejects_empty_translation_model_directory() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                translation: TranslationConfig {
+                    model_directory: PathBuf::new(),
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(config.validate(), Err(ConfigValidationError::EmptyTranslationModelDirectory));
+    }
+
+    #[test]
+    fn validation_rejects_unsupported_fixed_translation_source() {
+        let config = AppConfig {
+            transcription: TranscriptionConfig {
+                language: "xx".to_owned(),
+                translation: TranslationConfig {
+                    enabled: true,
+                    ..TranslationConfig::default()
+                },
+                ..TranscriptionConfig::default()
+            },
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            config.validate(),
+            Err(ConfigValidationError::UnsupportedTranslationSourceLanguage("xx".to_owned()))
+        );
     }
 
     #[test]

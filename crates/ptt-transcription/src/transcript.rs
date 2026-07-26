@@ -11,6 +11,7 @@ use crate::error::{Result, TranscriptRejection};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     text: String,
+    language: Option<String>,
 }
 
 impl Transcript {
@@ -22,12 +23,29 @@ impl Transcript {
             return Err(TranscriptRejection::Empty.into());
         }
 
-        Ok(Self { text })
+        Ok(Self { text, language: None })
+    }
+
+    /// Creates a transcript tagged with the source language selected or
+    /// detected by the transcription backend.
+    pub fn with_language(text: impl Into<String>, language: impl Into<String>) -> Result<Self> {
+        let mut transcript = Self::new(text)?;
+        let language = language.into();
+        let normalized = language.trim().to_ascii_lowercase();
+        if !normalized.is_empty() {
+            transcript.language = Some(normalized);
+        }
+        Ok(transcript)
     }
 
     /// The validated transcript text.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// ISO language code selected or detected during transcription.
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 }
 
@@ -41,6 +59,15 @@ mod tests {
         let transcript = Transcript::new("hello world").expect("valid transcript should build");
 
         assert_eq!(transcript.text(), "hello world");
+        assert_eq!(transcript.language(), None);
+    }
+
+    #[test]
+    fn transcript_can_carry_detected_language() {
+        let transcript = Transcript::with_language("Ahoj svet", " SK ").expect("valid transcript should build");
+
+        assert_eq!(transcript.text(), "Ahoj svet");
+        assert_eq!(transcript.language(), Some("sk"));
     }
 
     #[test]

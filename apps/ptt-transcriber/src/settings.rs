@@ -33,6 +33,8 @@ pub struct SettingsViewModel {
     pub model: String,
     pub model_auto_select: bool,
     pub language: String,
+    pub translation_enabled: bool,
+    pub translation_target_language: String,
 }
 
 impl From<&AppConfig> for SettingsViewModel {
@@ -45,6 +47,8 @@ impl From<&AppConfig> for SettingsViewModel {
             model: config.transcription.model.clone(),
             model_auto_select: config.transcription.model_auto_select,
             language: config.transcription.language.clone(),
+            translation_enabled: config.transcription.translation.enabled,
+            translation_target_language: config.transcription.translation.target_language.clone(),
         }
     }
 }
@@ -68,7 +72,8 @@ pub struct SaveSettingsResult {
 ///   * `transcription.language` -- next transcribe call reads the new value
 ///
 /// Everything else still requires a restart because the daemon captured it at
-/// startup (hotkey registration, model load, GPU preference, logging mode).
+/// startup (hotkey registration, model load, translation task, GPU preference,
+/// logging mode).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigChangeSet {
     /// New delivery mode if `output.mode` changed.
@@ -89,6 +94,7 @@ impl ConfigChangeSet {
             || old.transcription.model != new.transcription.model
             || old.transcription.model_auto_select != new.transcription.model_auto_select
             || old.transcription.gpu.preference != new.transcription.gpu.preference
+            || old.transcription.translation != new.transcription.translation
             || old.logging.mode != new.logging.mode;
         Self {
             output_mode,
@@ -174,6 +180,8 @@ pub fn save_settings(
     new_config.transcription.model = settings.model;
     new_config.transcription.model_auto_select = settings.model_auto_select;
     new_config.transcription.language = settings.language;
+    new_config.transcription.translation.enabled = settings.translation_enabled;
+    new_config.transcription.translation.target_language = settings.translation_target_language;
     new_config.logging = LoggingConfig {
         mode: settings.logging_mode,
         level: new_config.logging.level,
@@ -257,6 +265,11 @@ mod tests {
         assert_eq!(view.model, config.transcription.model);
         assert_eq!(view.model_auto_select, config.transcription.model_auto_select);
         assert_eq!(view.language, config.transcription.language);
+        assert_eq!(view.translation_enabled, config.transcription.translation.enabled);
+        assert_eq!(
+            view.translation_target_language,
+            config.transcription.translation.target_language
+        );
     }
 
     #[test]
@@ -325,6 +338,17 @@ mod tests {
     fn change_set_classifies_model_as_restart_required() {
         let mut new = AppConfig::default();
         new.transcription.model = "ggml-small.en-q5_1.bin".to_owned();
+
+        let changes = ConfigChangeSet::between(&AppConfig::default(), &new);
+
+        assert!(changes.requires_restart());
+        assert!(changes.live_messages().is_empty());
+    }
+
+    #[test]
+    fn change_set_classifies_translation_as_restart_required() {
+        let mut new = AppConfig::default();
+        new.transcription.translation.enabled = true;
 
         let changes = ConfigChangeSet::between(&AppConfig::default(), &new);
 

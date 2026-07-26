@@ -4,7 +4,7 @@
 
 `ptt-transcriber` is a single-user background daemon with a narrow, testable core loop:
 
-**hotkey press -> begin capture -> hotkey release -> stop capture -> normalize audio -> transcribe -> inject text**
+**hotkey press -> begin capture -> hotkey release -> stop capture -> normalize audio -> transcribe -> optional text translation -> inject text**
 
 The main architectural goal is to isolate the OS-facing parts of the system from the domain flow so the core behavior stays testable without depending on actual keyboard hooks, microphones, or desktop sessions.
 
@@ -39,13 +39,14 @@ ptt-config        Config schema, defaults, TOML loading, validation
 ptt-core          Minimal push-to-talk state machine (Idle/Recording)
 ptt-audio         Recording session boundary, normalized audio contract, warmed CPAL recorder with pre-roll
 ptt-transcription Transcriber trait, whisper-rs backend, model download/caching, GPU-aware config
+ptt-translation   Translator trait, CTranslate2/M2M100 backend, verified model bundle management
 ptt-output        OutputSink trait, delivery request/outcome model, platform adapters (enigo + arboard)
 ```
 
 The app layer (`apps/ptt-transcriber`) contains:
 
 - **orchestrator.rs** -- `AppOrchestrator<T, S, R>` coordinates press/release events into recording, transcription, and delivery. Tested with fakes for all three boundaries.
-- **runtime.rs** -- `AppRuntime<T, S>` bridges transcription and delivery. Tested with fakes.
+- **runtime.rs** -- `AppRuntime<T, S>` composes transcription, optional translation, and delivery. Tested with fakes, including an exact transcript handoff assertion.
 - **output.rs** -- `AppOutput<S>` wraps an `OutputSink` with a `DeliveryRequest`. Constructs platform-specific sinks from config.
 - **hotkey.rs** -- `HotkeyAdapter` trait and platform implementations (Linux X11, macOS, Windows) via `global-hotkey`. Includes X11 session validation.
 - **logging.rs** -- Structured logging via `tracing`. Supports console, file (dual), and off modes. Rolling daily log files with configurable level.
@@ -55,7 +56,7 @@ The app layer (`apps/ptt-transcriber`) contains:
 
 ### Config service
 
-Owns user-configured values: selected microphone, shortcut, output mode, model path, and GPU preference.
+Owns user-configured values: selected microphone, shortcut, output mode, source language, translation target, model paths, and GPU preference.
 
 ### Hotkey adapter
 
@@ -71,7 +72,9 @@ Converts captured input into the format expected by the transcription backend. T
 
 ### Transcription adapter
 
-Accepts prepared audio and returns either a transcript or a typed failure. The current and only backend is `whisper-rs`, running locally. The adapter boundary is narrow: a trait that takes normalized PCM and returns a transcript string or a typed error.
+Accepts prepared audio and returns either a transcript or a typed failure. The current and only backend is `whisper-rs`, running locally. The adapter boundary is narrow: a trait that takes normalized PCM and returns a validated transcript or a typed error.
+
+Whisper always runs its transcription task. It selects or detects the source language before inference and stores that ISO code on the `Transcript` value. Translation settings do not alter Whisper decoding or model selection.
 
 The backend abstraction is intentionally minimal. It exists so a future hosted API or alternate local runtime can be added without reshaping the orchestrator, but multi-backend support is not a current goal.
 
@@ -82,6 +85,26 @@ The `whisper-rs` adapter owns model download, caching, and warmup:
 - On startup, check for the configured model file in the local cache directory. If missing, begin a managed download and keep transcription unavailable until the model is ready.
 - Model warmup (initial load into memory) happens at startup or on first use, not on every transcription call.
 - Model selection is configurable. The default is `base.en` quantized (Q5), balancing accuracy and memory for typical 10-15s push-to-talk clips.
+
+### Translation adapter
+
+When translation is enabled, `AppRuntime` passes the exact validated Whisper transcript to the `Translator` boundary before delivery. The production adapter uses CTranslate2 with an int8 conversion of Meta's MIT-licensed M2M100 418M checkpoint. The model translates directly between the eight languages exposed in settings: English, Czech, Slovak, German, Spanish, French, Italian, and Portuguese.
+
+M2M100 requires explicit source and target language tokens. The source token comes from the language metadata attached by Whisper; the target token comes from settings. If both languages are the same, the runtime preserves the transcript without running inference.
+
+The translation adapter is CPU-based on all platforms. CTranslate2 is statically compiled into the Rust application, uses Apple Accelerate and Ruy on macOS, and uses its portable Ruy CPU path on Linux and Windows. This keeps translation independent of the Whisper GPU backend and avoids Python, a sidecar service, or a system-installed runtime.
+
+#### Translation model lifecycle
+
+Translation uses a four-file CTranslate2 model bundle totaling about 496 MB. On startup with translation enabled:
+
+- check each cached artifact's exact size and SHA-256;
+- download only missing or corrupted files from a pinned immutable revision;
+- stream each artifact through SHA-256 into a `.part` file;
+- atomically rename only after the size and checksum match;
+- load CTranslate2 only after the complete bundle passes the readiness probe.
+
+The base checkpoint is `facebook/m2m100_418M`; the pinned int8 conversion declares the same MIT license and records its conversion command. Model download is the only network-dependent step. Transcription and translation inference remain local.
 
 #### GPU-aware configuration
 
@@ -148,7 +171,8 @@ The richer runtime phases live in the app layer around the core state machine:
 
 - stopping the recorder
 - transcribing captured audio
-- delivering the final transcript
+- translating the exact transcript when enabled
+- delivering the final transcript or translation
 - surfacing errors without corrupting the next cycle
 
 Invariants:
@@ -162,16 +186,18 @@ Invariants:
 
 1. The daemon loads config and initializes structured logging.
 2. The transcription model is loaded or downloaded; GPU capability is reported.
-3. The hotkey adapter registers the global shortcut.
-4. The Tauri shell starts and exposes the tray entry point.
-5. The daemon loop begins:
+3. If translation is enabled, its verified CTranslate2 model bundle is loaded or downloaded.
+4. The hotkey adapter registers the global shortcut.
+5. The Tauri shell starts and exposes the tray entry point.
+6. The daemon loop begins:
    a. The hotkey adapter emits `Pressed`.
    b. The orchestrator starts a recording session.
    c. The hotkey adapter emits `Released`.
    d. The orchestrator closes the recording session and hands audio to normalization.
-   e. The transcription adapter produces a final transcript.
-   f. The output adapter attempts insertion.
-6. If SIGINT or SIGTERM is received, the loop exits cleanly between poll intervals.
+   e. Whisper produces a source-language transcript tagged with its selected or detected language.
+   f. When enabled, M2M100 translates that exact transcript into the configured target language.
+   g. The output adapter attempts insertion.
+7. If SIGINT or SIGTERM is received, the loop exits cleanly between poll intervals.
 
 ## Platform boundaries
 
@@ -194,6 +220,7 @@ The architecture assumes failure is normal and recoverable.
 - Microphone unavailable: fail the session cleanly.
 - Hotkey registration conflict: fail early and visibly.
 - Transcription error: preserve enough context for retry or reporting.
+- Translation error: stop before delivery so source and translated text are never silently confused.
 - Output failure: surface the injection error cleanly so the next cycle can continue.
 
 ## What this architecture deliberately postpones
